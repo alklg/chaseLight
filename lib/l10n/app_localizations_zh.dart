@@ -454,6 +454,11 @@ class LZh extends L {
   String get addSource => '添加内容源';
 
   @override
+  String importedWithSkip(Object k, Object n) {
+    return '导入 $n 个，跳过 $k 个不支持的源';
+  }
+
+  @override
   String get importFromFile => '从文件导入';
 
   @override

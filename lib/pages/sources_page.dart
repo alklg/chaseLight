@@ -516,9 +516,15 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
         final n = await store.importSources(_json.text);
         if (!mounted) return;
         Navigator.pop(context);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(t.sourcesImported(n))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              store.lastImportSkipped > 0
+                  ? t.importedWithSkip(n, store.lastImportSkipped)
+                  : t.sourcesImported(n),
+            ),
+          ),
+        );
       }
     } catch (e) {
       setState(() {

@@ -458,6 +458,11 @@ class LEn extends L {
   String get addSource => 'Add source';
 
   @override
+  String importedWithSkip(Object k, Object n) {
+    return 'Imported $n, skipped $k unsupported';
+  }
+
+  @override
   String get importFromFile => 'Import from file';
 
   @override

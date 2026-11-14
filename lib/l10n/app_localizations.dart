@@ -985,6 +985,12 @@ abstract class L {
   /// **'添加内容源'**
   String get addSource;
 
+  /// No description provided for @importedWithSkip.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入 {n} 个，跳过 {k} 个不支持的源'**
+  String importedWithSkip(Object k, Object n);
+
   /// No description provided for @importFromFile.
   ///
   /// In zh, this message translates to:

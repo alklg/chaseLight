@@ -545,6 +545,8 @@ class AppStore extends ChangeNotifier {
     if (rawList.isEmpty) throw const ImportException(ImportErr.noSources);
 
     final parsed = <MediaSource>[];
+    var skipped = 0;
+    Object? firstError;
     for (var i = 0; i < rawList.length; i++) {
       try {
         final src =
@@ -554,14 +556,21 @@ class AppStore extends ChangeNotifier {
               ? _withFreshId(src)
               : src,
         );
+      } on SourceException catch (e) {
+        // 单个源不支持不影响整批：记下来，最后一起提示
+        skipped++;
+        firstError ??= e;
       } on FormatException catch (e) {
-        throw ImportException(
+        skipped++;
+        firstError ??= ImportException(
           ImportErr.sourceAt,
           index: i + 1,
           message: e.message,
         );
       }
     }
+    lastImportSkipped = skipped;
+    if (parsed.isEmpty && firstError != null) throw firstError;
 
     for (final src in parsed) {
       final idx = _sources.indexWhere((s) => s.name == src.name);
@@ -623,6 +632,9 @@ class AppStore extends ChangeNotifier {
       ]),
     );
   }
+
+  /// 上一次导入跳过了多少个不支持的源
+  int lastImportSkipped = 0;
 
   String exportSources() => const JsonEncoder.withIndent(
     '  ',
@@ -918,6 +930,26 @@ class AppStore extends ChangeNotifier {
   Future<void> removeWatch(String key) async {
     _watch.removeWhere((w) => w.key == key);
     await _saveWatch();
+  }
+
+  /// 从书架删除：进度记录和收藏一起删。
+  /// 之前只删 watch，收藏的条目还留在列表里，看起来像"删不掉"。
+  Future<void> removeFromShelf(String key) async {
+    _watch.removeWhere((w) => w.key == key);
+    final removedFavs = _favorites.where((f) => f.key == key).toList();
+    _favorites.removeWhere((f) => f.key == key);
+    notifyListeners();
+    await _saveWatch();
+    if (removedFavs.isNotEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kFav,
+        jsonEncode(_favorites.map((e) => e.toJson()).toList()),
+      );
+      for (final f in removedFavs) {
+        unawaited(SyncService.removeFavorite(f));
+      }
+    }
   }
 
   WatchRecord? findWatch(String sourceId, String detailUrl) {
