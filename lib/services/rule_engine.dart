@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fast_gbk/fast_gbk.dart';
 import 'package:html/dom.dart' as dom;
+import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
@@ -84,10 +85,17 @@ class SourceRuleEngine {
     final out = <SearchResult>[];
     final seen = <String>{};
     for (final node in nodes) {
-      final title = _text(node, source.search.name);
-      if (title == null) continue;
+      // 「阅读」格式的 title 选择器直接命中书名链接，条目本身就是 <a>：
+      // 名字取自身文本，封面/作者到最近的祖先里找
+      final scope = _scopeFor(node, source.search);
+      final title = source.search.name.takesSelf
+          ? _clean(node.text)
+          : _text(scope, source.search.name);
+      if (title == null || title.isEmpty) continue;
       final linkRule = source.search.link ?? const ExtractRule('', 'href');
-      final href = _attr(node, linkRule);
+      final href = linkRule.takesSelf
+          ? node.attributes['href']
+          : _attr(scope, linkRule);
       if (href == null) continue;
       final url = source.resolve(href).toString();
       if (!seen.add(url)) continue;
@@ -95,8 +103,8 @@ class SourceRuleEngine {
         SearchResult(
           title: _clean(title),
           url: url,
-          cover: _absUrl(source, _attr(node, source.search.cover)),
-          remark: _text(node, source.search.remark),
+          cover: _absUrl(source, _attr(scope, source.search.cover)),
+          remark: _text(scope, source.search.remark),
           sourceId: source.id,
           sourceName: source.name,
           kind: source.kind,
@@ -104,6 +112,29 @@ class SourceRuleEngine {
       );
     }
     return out;
+  }
+
+  /// 给「条目就是链接」的源找一个能查到封面/作者的祖先节点
+  Element _scopeFor(Element node, SearchRule rule) {
+    var scope = node;
+    for (var i = 0; i < 4; i++) {
+      final parent = scope.parent;
+      if (parent is! Element) break;
+      scope = parent;
+      final cover = rule.cover;
+      final remark = rule.remark;
+      if (cover != null &&
+          cover.selector.isNotEmpty &&
+          scope.querySelector(cover.selector) != null) {
+        return scope;
+      }
+      if (remark != null &&
+          remark.selector.isNotEmpty &&
+          scope.querySelector(remark.selector) != null) {
+        return scope;
+      }
+    }
+    return scope;
   }
 
   Future<List<SourceSearchResult>> searchAll(

@@ -54,9 +54,10 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
     // 导出文件里的 activeTag 就是启停开关，16/17 都是 false
     enabled: (j['activeTag'] as bool?) ?? true,
     search: SearchRule(
+      // 这类格式的 title 选择器指向的是书名链接本身
       list: listSel,
-      name: ExtractRule(listSel),
-      link: ExtractRule(listSel, 'href'),
+      name: const ExtractRule(''),
+      link: const ExtractRule('', 'href'),
       cover: coverSel.isEmpty ? null : ExtractRule(coverSel, 'src'),
       remark: authorSel.isEmpty ? null : ExtractRule(authorSel),
     ),
