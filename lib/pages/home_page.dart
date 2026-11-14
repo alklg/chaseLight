@@ -1,8 +1,11 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/drama.dart';
+import '../models/user_account.dart';
 import '../models/media_source.dart';
 import '../services/store.dart';
 import '../l10n/app_localizations.dart';
@@ -106,24 +109,7 @@ class _HomePageState extends State<HomePage> {
               behavior: HitTestBehavior.opaque,
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: Container(
-                  width: 29,
-                  height: 29,
-                  decoration: BoxDecoration(
-                    color: store.currentUser?.color ?? AppColors.primary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.surface, width: 1.5),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    store.currentUser?.initial ?? '·',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
+                child: _MiniAvatar(user: store.currentUser, store: store),
               ),
             ),
             const SizedBox(width: 2),
@@ -612,6 +598,64 @@ class _EmptyWatch extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 主页右上角的小头像：设置过图片就显示图片，否则退回色块 + 首字
+class _MiniAvatar extends StatelessWidget {
+  const _MiniAvatar({required this.user, required this.store});
+
+  final UserAccount? user;
+  final AppStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = user?.color ?? AppColors.primary;
+    final fallback = Container(
+      width: 29,
+      height: 29,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.surface, width: 1.5),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        user?.initial ?? '·',
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: Colors.white,
+        ),
+      ),
+    );
+
+    final name = user?.avatarName;
+    if (name == null || name.isEmpty) return fallback;
+
+    return FutureBuilder<Uint8List?>(
+      future: store.imageBytes(name),
+      builder: (context, snap) {
+        final bytes = snap.data;
+        if (bytes == null || bytes.isEmpty) return fallback;
+        return Container(
+          width: 29,
+          height: 29,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: AppColors.surface, width: 1.5),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Image.memory(
+            bytes,
+            width: 29,
+            height: 29,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+          ),
+        );
+      },
     );
   }
 }
