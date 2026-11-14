@@ -539,8 +539,7 @@ class _HistoryView extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(
         20,
-        // 搜索框本身自带下边距，这里再留 12 会显得空，收紧到 2
-        MediaQuery.paddingOf(context).top + kToolbarHeight + 2,
+        MediaQuery.paddingOf(context).top + kToolbarHeight,
         20,
         40,
       ),

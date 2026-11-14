@@ -34,7 +34,7 @@ class DownloadsPage extends StatelessWidget {
             return ListView.separated(
               padding: EdgeInsets.fromLTRB(
                 20,
-                MediaQuery.paddingOf(context).top + kToolbarHeight + 12,
+                MediaQuery.paddingOf(context).top + kToolbarHeight,
                 20,
                 24 + MediaQuery.viewPaddingOf(context).bottom,
               ),
