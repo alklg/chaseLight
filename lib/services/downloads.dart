@@ -277,12 +277,24 @@ class DownloadManager extends ChangeNotifier {
     final outDir = Directory('${dir.path}/downloads');
     if (!await outDir.exists()) await outDir.create(recursive: true);
     final file = File('${outDir.path}/${_safe(task.title)}.txt');
-    final sink = file.openWrite();
-    sink.writeln(detail.title);
-    sink.writeln();
 
-    var done = 0;
-    for (final ep in detail.episodes) {
+    // 断点续写：上次已经下到 done 章，就直接从 done 往后追加
+    final alreadyDone = task.done.clamp(0, detail.episodes.length);
+    final canResume = alreadyDone > 0 && await file.exists();
+    final sink = canResume
+        ? file.openWrite(mode: FileMode.append)
+        : file.openWrite();
+    if (!canResume) {
+      sink.writeln(detail.title);
+      sink.writeln();
+    }
+
+    var done = canResume ? alreadyDone : 0;
+    _patch(key, done: done, path: file.path);
+    await _save();
+
+    for (var i = done; i < detail.episodes.length; i++) {
+      final ep = detail.episodes[i];
       try {
         final c = await engine.chapter(source, ep.url, fallbackTitle: ep.name);
         sink
@@ -297,9 +309,11 @@ class DownloadManager extends ChangeNotifier {
           ..writeln('[本章抓取失败]')
           ..writeln();
       }
-      done++;
-      _patch(key, done: done);
-      if (done % 5 == 0) await _save();
+      await sink.flush();
+      done = i + 1;
+      _patch(key, done: done, path: file.path);
+      // 每章都落盘：进程被杀后重启能接着下，而不是从头来
+      await _save();
     }
 
     await sink.flush();
