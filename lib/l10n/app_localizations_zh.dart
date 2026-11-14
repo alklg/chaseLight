@@ -454,6 +454,12 @@ class LZh extends L {
   String get addSource => '添加内容源';
 
   @override
+  String get importFromFile => '从文件导入';
+
+  @override
+  String get fileReadFailed => '文件读取失败';
+
+  @override
   String get importHint => '支持单个对象、数组，或带 sources 字段的对象';
 
   @override

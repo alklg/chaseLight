@@ -458,6 +458,12 @@ class LEn extends L {
   String get addSource => 'Add source';
 
   @override
+  String get importFromFile => 'Import from file';
+
+  @override
+  String get fileReadFailed => 'Couldn\'t read the file';
+
+  @override
   String get importHint =>
       'Accepts a single object, an array, or an object with a sources field';
 

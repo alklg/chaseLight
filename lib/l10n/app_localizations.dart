@@ -985,6 +985,18 @@ abstract class L {
   /// **'添加内容源'**
   String get addSource;
 
+  /// No description provided for @importFromFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'从文件导入'**
+  String get importFromFile;
+
+  /// No description provided for @fileReadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件读取失败'**
+  String get fileReadFailed;
+
   /// No description provided for @importHint.
   ///
   /// In zh, this message translates to:

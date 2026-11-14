@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -472,6 +474,28 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
     super.dispose();
   }
 
+  /// 从文件读一份源 JSON（小说/视频都行，kind 由 JSON 自己决定）
+  Future<void> _pickFile() async {
+    final t = L.of(context)!;
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json', 'txt'],
+      );
+      if (files.isEmpty) return;
+      final text = await files.first.xFile.readAsString();
+      if (!mounted) return;
+      setState(() {
+        _json.text = text;
+        _mode = _ImportMode.json;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '${t.fileReadFailed} $e');
+    }
+  }
+
   Future<void> _submit() async {
     final t = L.of(context)!;
     setState(() {
@@ -530,10 +554,27 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-              child: Text(
-                t.addSource,
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              padding: const EdgeInsets.fromLTRB(20, 18, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      t.addSource,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _busy ? null : _pickFile,
+                    icon: const Icon(Icons.folder_open_rounded, size: 17),
+                    label: Text(
+                      t.importFromFile,
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                  ),
+                ],
               ),
             ),
             Padding(
