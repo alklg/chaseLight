@@ -9,6 +9,7 @@ import '../services/supabase_service.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
+import '../widgets/user_avatar.dart';
 import '../widgets/app_card.dart';
 import '../widgets/ios_dialog.dart';
 import 'account_page.dart';
@@ -129,23 +130,7 @@ class SettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: store.currentUser?.color ?? AppColors.primary,
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        store.currentUser?.initial ?? '+',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
+                    UserAvatar(user: store.currentUser, store: store, size: 44),
                     const SizedBox(width: 13),
                     Expanded(
                       child: Column(
