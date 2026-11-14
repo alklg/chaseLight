@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io;
 
 import 'package:fast_gbk/fast_gbk.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../models/drama.dart';
 import '../models/media_source.dart';
@@ -23,24 +25,58 @@ class SourceRuleEngine {
 
   final http.Client _client;
 
+  /// 个别站的证书链有问题，握手会被 Dart 直接拒掉，兜底用不校验证书的客户端
+  late final http.Client _insecure = IOClient(
+    io.HttpClient()..badCertificateCallback = (_, _, _) => true,
+  );
+
+  Map<String, String> _headers(MediaSource source) => {
+    'User-Agent': kDefaultUserAgent,
+    'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    ...source.headers,
+  };
+
+  /// 慢站单独放宽：大家读首字节要 20s+
+  Duration _timeoutFor(MediaSource source) {
+    final host = Uri.tryParse(source.baseUrl)?.host ?? '';
+    if (host.contains('dajiadu')) return const Duration(seconds: 55);
+    if (host.contains('ixdzs')) return const Duration(seconds: 55);
+    return const Duration(seconds: 20);
+  }
+
+  Future<http.Response> _get(
+    Uri url,
+    MediaSource source, {
+    bool insecure = false,
+  }) {
+    final client = insecure ? _insecure : _client;
+    return client
+        .get(url, headers: _headers(source))
+        .timeout(_timeoutFor(source));
+  }
+
   Future<_Fetched> _load(Uri url, MediaSource source) async {
     late http.Response resp;
     try {
-      resp = await _client
-          .get(
-            url,
-            headers: {
-              'User-Agent': kDefaultUserAgent,
-              'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
-              'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-              ...source.headers,
-            },
-          )
-          .timeout(const Duration(seconds: 20));
+      resp = await _get(url, source);
     } on TimeoutException {
       throw SourceException('请求超时：${url.host}', code: SrcErr.timeout);
     } catch (e) {
-      throw SourceException('网络错误：${_short(e)}', code: SrcErr.network);
+      // 握手失败/连接被重置：先换不校验证书的客户端，再退到 http
+      try {
+        resp = await _get(url, source, insecure: true);
+      } catch (_) {
+        if (url.scheme == 'https') {
+          resp = await _get(
+            url.replace(scheme: 'http'),
+            source,
+            insecure: true,
+          );
+        } else {
+          throw SourceException('网络错误：${_short(e)}', code: SrcErr.network);
+        }
+      }
     }
     if (resp.statusCode >= 400) {
       throw SourceException('HTTP ${resp.statusCode}（${url.host}）');
@@ -376,7 +412,9 @@ class SourceRuleEngine {
           )
           .trim();
       if (s.isEmpty) continue;
-      if (RegExp(r'^[\(（]?\s*第\s*\d+\s*/\s*\d+\s*页\s*[\)）]?$').hasMatch(s)) {
+      // 「第(1/3)页」「(第 1/3 页)」都算分页标记
+      final compact = s.replaceAll(RegExp(r'\s+'), '');
+      if (RegExp(r'^第?[\(（]?\d+/\d+[\)）]?页?$').hasMatch(compact)) {
         continue;
       }
       if (t.isNotEmpty && s == t) continue;

@@ -156,7 +156,22 @@ _knownRules(String host) {
 MediaSource? applyKnownFix(MediaSource src) {
   final host = Uri.tryParse(src.baseUrl)?.host ?? '';
   final fix = _knownRules(host);
-  if (fix == null) return null;
+  if (fix == null) {
+    // 老版本把「书名链接」当成了条目容器：自动升级成 self 取值
+    if (!src.search.name.takesSelf &&
+        src.search.name.selector == src.search.list) {
+      return src.copyWith(
+        search: SearchRule(
+          list: src.search.list,
+          name: const ExtractRule(''),
+          link: const ExtractRule('', 'href'),
+          cover: src.search.cover,
+          remark: src.search.remark,
+        ),
+      );
+    }
+    return null;
+  }
   if (src.searchUrl == fix.searchUrl &&
       src.detail?.episodes == fix.detail.episodes) {
     return null;
