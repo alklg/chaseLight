@@ -1,7 +1,11 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../models/drama.dart';
 import '../models/media_source.dart';
@@ -39,14 +43,91 @@ class _DetailPageState extends State<DetailPage> {
   String? _error;
   DramaDetail? _detail;
 
+  bool _downloading = false;
+  bool _cancelDownload = false;
+  final _progress = ValueNotifier<int>(0);
+
   @override
   void initState() {
     super.initState();
     _load();
   }
 
+  Future<void> _download() async {
+    final d = _detail;
+    if (d == null || d.episodes.isEmpty) return;
+    final t = L.of(context)!;
+    _downloading = true;
+    _cancelDownload = false;
+    _progress.value = 0;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _DownloadDialog(
+        progress: _progress,
+        total: d.episodes.length,
+        onCancel: () {
+          _cancelDownload = true;
+          Navigator.pop(ctx);
+        },
+      ),
+    );
+
+    final sb = StringBuffer()
+      ..writeln(d.title)
+      ..writeln();
+
+    for (var i = 0; i < d.episodes.length; i++) {
+      if (_cancelDownload) break;
+      final ep = d.episodes[i];
+      try {
+        final c = await _engine.chapter(
+          widget.source,
+          ep.url,
+          fallbackTitle: ep.name,
+        );
+        sb
+          ..writeln(ep.name)
+          ..writeln()
+          ..writeln(c.paragraphs.join('\n\n'))
+          ..writeln()
+          ..writeln();
+      } catch (_) {
+        sb
+          ..writeln(ep.name)
+          ..writeln()
+          ..writeln(t.downloadChapterFailed)
+          ..writeln();
+      }
+      _progress.value = i + 1;
+    }
+
+    _downloading = false;
+    if (_cancelDownload) return;
+
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final safe = d.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      final file = File('${dir.path}/$safe.txt');
+      await file.writeAsString(sb.toString());
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path)], text: d.title),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('${t.downloadFailed}$e')));
+    }
+  }
+
   @override
   void dispose() {
+    _progress.dispose();
     _engine.dispose();
     super.dispose();
   }
@@ -158,6 +239,12 @@ class _DetailPageState extends State<DetailPage> {
               surfaceTintColor: Colors.transparent,
               leading: _RoundBack(),
               actions: [
+                if (widget.source.kind == SourceKind.novel && _detail != null)
+                  IconButton(
+                    tooltip: L.of(context)!.downloadBook,
+                    onPressed: _downloading ? null : _download,
+                    icon: const Icon(Icons.download_rounded, size: 20),
+                  ),
                 _StarButton(
                   starred: starred,
                   onTap: () => _toggleFavorite(store, title, cover),
@@ -693,6 +780,51 @@ class _ErrorBlock extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DownloadDialog extends StatelessWidget {
+  const _DownloadDialog({
+    required this.progress,
+    required this.total,
+    required this.onCancel,
+  });
+
+  final ValueNotifier<int> progress;
+  final int total;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = L.of(context)!;
+    return AlertDialog(
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ValueListenableBuilder<int>(
+            valueListenable: progress,
+            builder: (_, v, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LinearProgressIndicator(
+                  value: total == 0 ? null : v / total,
+                  minHeight: 3,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  t.downloadProgress(v, total),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [TextButton(onPressed: onCancel, child: Text(t.cancel))],
     );
   }
 }
