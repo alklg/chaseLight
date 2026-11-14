@@ -33,6 +33,39 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
   if (listSel.isEmpty || episodesSel.isEmpty) return null;
 
   final baseUrl = home.isNotEmpty ? home : Uri.parse(searchUrl).origin;
+
+  // 已知改版站点的修正规则：老的导出文件里选择器已经对不上了
+  final host = Uri.tryParse(baseUrl)?.host ?? '';
+  if (host.contains('shukuge')) {
+    return MediaSource(
+      id: 'foreign_shukuge',
+      name: (j['name'] ?? '').toString().trim().isEmpty
+          ? '书趣阁'
+          : (j['name'] ?? '').toString().trim(),
+      baseUrl: 'http://www.shukuge.info/',
+      searchUrl: 'http://www.shukuge.info/Search?wd={kw}',
+      kind: SourceKind.novel,
+      enabled: (j['activeTag'] as bool?) ?? true,
+      search: const SearchRule(
+        list: 'div.listitem',
+        name: ExtractRule('.bookdesc h2'),
+        link: ExtractRule('.bookdesc p.desc a', 'href'),
+        cover: ExtractRule('a.cover img', 'src'),
+        remark: ExtractRule('p.sp span'),
+      ),
+      detail: const DetailRule(
+        episodes: '#list dl dd a',
+        episodeName: ExtractRule(''),
+        episodeLink: ExtractRule('', 'href'),
+        // 章节页上的「章节目录」；两跳解析再去抓列表
+        episodesPage: ExtractRule('a[href\$="index.html"]', 'href'),
+      ),
+      chapter: const ChapterRule(
+        title: ExtractRule('h1'),
+        content: '#content > #content',
+      ),
+    );
+  }
   final name = (j['name'] ?? '').toString().trim();
   final pageSel = sel(cl['chapterListUrl']);
   final contentSel = sel(cr['content']);
