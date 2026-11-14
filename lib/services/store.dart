@@ -13,6 +13,7 @@ import '../models/drama.dart';
 import '../models/source_error.dart';
 import '../models/user_account.dart';
 import '../wallpapers/wallpapers.dart';
+import 'foreign_source.dart';
 import 'supabase_service.dart';
 import 'sync_service.dart';
 import '../models/media_source.dart';
@@ -530,7 +531,8 @@ class AppStore extends ChangeNotifier {
     final parsed = <MediaSource>[];
     for (var i = 0; i < rawList.length; i++) {
       try {
-        final src = MediaSource.fromJson(rawList[i]);
+        final src =
+            mapForeignSource(rawList[i]) ?? MediaSource.fromJson(rawList[i]);
         parsed.add(
           src.id.isEmpty || _sources.any((s) => s.id == src.id)
               ? _withFreshId(src)

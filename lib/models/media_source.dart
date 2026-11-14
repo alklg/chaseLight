@@ -88,6 +88,7 @@ class DetailRule {
     required this.episodes,
     required this.episodeName,
     required this.episodeLink,
+    this.episodesPage,
   });
 
   final ExtractRule? title;
@@ -98,6 +99,9 @@ class DetailRule {
   final String episodes;
   final ExtractRule episodeName;
   final ExtractRule episodeLink;
+
+  /// 章节列表在另一个页面时，这里放那个链接的选择器（两跳源）
+  final ExtractRule? episodesPage;
 
   factory DetailRule.fromJson(Map<String, dynamic> j) {
     final episodes = j['episodes'];
@@ -118,6 +122,7 @@ class DetailRule {
       episodes: episodes.trim(),
       episodeName: name,
       episodeLink: link,
+      episodesPage: ExtractRule.tryParse(j['episodesPage']),
     );
   }
 
@@ -128,6 +133,7 @@ class DetailRule {
     'episodes': episodes,
     'episodeName': episodeName.raw,
     'episodeLink': episodeLink.raw,
+    if (episodesPage != null) 'episodesPage': episodesPage!.raw,
   };
 }
 

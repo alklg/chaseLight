@@ -197,8 +197,18 @@ class SourceRuleEngine {
       if (rule.cover != null) cover = _attr(root, rule.cover!);
       if (rule.desc != null) desc = _text(root, rule.desc!);
 
+      // 有些源把章节列表放在单独的目录页：先跟过去再解析
+      var listDoc = fetched.doc;
+      if (rule.episodesPage != null) {
+        final path = _attr(root, rule.episodesPage!);
+        if (path != null) {
+          final page = await _load(source.resolve(path), source);
+          listDoc = page.doc;
+        }
+      }
+
       final seen = <String>{};
-      for (final node in fetched.doc.querySelectorAll(rule.episodes)) {
+      for (final node in listDoc.querySelectorAll(rule.episodes)) {
         final name = _text(node, rule.episodeName);
         final link = _attr(node, rule.episodeLink);
         if (name == null || link == null) continue;
