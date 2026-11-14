@@ -223,6 +223,36 @@ abstract class L {
   /// **'主题色'**
   String get themeColor;
 
+  /// No description provided for @readerBackground.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读器背景'**
+  String get readerBackground;
+
+  /// No description provided for @downloadBook.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载全书'**
+  String get downloadBook;
+
+  /// No description provided for @downloadProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在下载 {done}/{total} 章'**
+  String downloadProgress(Object done, Object total);
+
+  /// No description provided for @downloadChapterFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'[本章抓取失败]'**
+  String get downloadChapterFailed;
+
+  /// No description provided for @downloadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载失败：'**
+  String get downloadFailed;
+
   /// No description provided for @wallpaper.
   ///
   /// In zh, this message translates to:

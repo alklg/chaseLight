@@ -72,6 +72,23 @@ class LZh extends L {
   String get themeColor => '主题色';
 
   @override
+  String get readerBackground => '阅读器背景';
+
+  @override
+  String get downloadBook => '下载全书';
+
+  @override
+  String downloadProgress(Object done, Object total) {
+    return '正在下载 $done/$total 章';
+  }
+
+  @override
+  String get downloadChapterFailed => '[本章抓取失败]';
+
+  @override
+  String get downloadFailed => '下载失败：';
+
+  @override
   String get wallpaper => '壁纸';
 
   @override

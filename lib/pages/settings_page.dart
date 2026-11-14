@@ -13,6 +13,8 @@ import '../widgets/app_card.dart';
 import '../widgets/ios_dialog.dart';
 import 'account_page.dart';
 import 'sources_page.dart';
+import '../reader/reader_bgs.dart';
+import 'reader_background_page.dart';
 import 'wallpaper_page.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -223,6 +225,18 @@ class SettingsPage extends StatelessWidget {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => const WallpaperPage()),
+                  ),
+                ),
+                _Row(
+                  title: t.readerBackground,
+                  subtitle: readerBgById(
+                    store.readerPrefs['bg'] as String?,
+                  )?.name,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ReaderBackgroundPage(),
+                    ),
                   ),
                 ),
               ],

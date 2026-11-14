@@ -73,6 +73,23 @@ class LEn extends L {
   String get themeColor => 'Accent';
 
   @override
+  String get readerBackground => 'Reader background';
+
+  @override
+  String get downloadBook => 'Download book';
+
+  @override
+  String downloadProgress(Object done, Object total) {
+    return 'Downloading $done/$total';
+  }
+
+  @override
+  String get downloadChapterFailed => '[chapter failed]';
+
+  @override
+  String get downloadFailed => 'Download failed: ';
+
+  @override
   String get wallpaper => 'Wallpaper';
 
   @override

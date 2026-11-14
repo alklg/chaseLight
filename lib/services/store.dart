@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -781,6 +782,17 @@ class AppStore extends ChangeNotifier {
   }
 
   /// 把文件名解析成完整路径（文件不在就返回 null）
+  /// 直接读图字节：文件名固定，Image.file 会命中旧缓存，读 bytes 才不会显示旧头像
+  Future<Uint8List?> imageBytes(String? name) async {
+    final path = await imagePath(name);
+    if (path == null) return null;
+    try {
+      return await File(path).readAsBytes();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String?> imagePath(String? name) async {
     if (name == null || name.isEmpty) return null;
     try {

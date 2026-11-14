@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,45 +10,11 @@ import '../models/media_source.dart';
 import '../services/novel_cache.dart';
 import '../services/rule_engine.dart';
 import '../services/store.dart';
+import '../reader/reader_bgs.dart';
+import 'reader_background_page.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass.dart';
-
-class _ReaderTheme {
-  const _ReaderTheme(this.bg, this.text, this.dim, this.accent);
-
-  final Color bg;
-  final Color text;
-  final Color dim;
-  final Color accent;
-}
-
-const _readerThemes = <_ReaderTheme>[
-  _ReaderTheme(
-    Color(0xFF121216),
-    Color(0xFFCCCCD4),
-    Color(0xFF6A6A76),
-    Color(0xFF6FA6FF),
-  ),
-  _ReaderTheme(
-    Color(0xFFEDE3CE),
-    Color(0xFF3B3226),
-    Color(0xFF8B7E68),
-    Color(0xFF2A5599),
-  ),
-  _ReaderTheme(
-    Color(0xFFF7F5F0),
-    Color(0xFF26262B),
-    Color(0xFF94949C),
-    Color(0xFF1D5AD9),
-  ),
-  _ReaderTheme(
-    Color(0xFF000000),
-    Color(0xFFA9A9B2),
-    Color(0xFF5A5A64),
-    Color(0xFF6FA6FF),
-  ),
-];
 
 /// 小说阅读器：抓一章正文 → 分段排版 → 记住读到哪。
 class ReaderPage extends StatefulWidget {
@@ -92,7 +59,8 @@ class _ReaderPageState extends State<ReaderPage> {
 
   late double _fontSize;
   late double _lineHeight;
-  late int _themeIndex;
+  late ReaderBg _bg;
+  final Set<int> _prefetched = {};
   DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
 
   List<Episode> get _chapters => widget.book.episodes;
@@ -105,7 +73,8 @@ class _ReaderPageState extends State<ReaderPage> {
     _fontSize = (rp['font'] as num?)?.toDouble() ?? 18;
     _lineHeight = (rp['line'] as num?)?.toDouble() ?? 1.95;
     _pagedMode = rp['paged'] as bool? ?? false;
-    _themeIndex = (rp['theme'] as num?)?.toInt() ?? (AppColors.isDark ? 0 : 2);
+    final legacy = (rp['theme'] as num?)?.toInt() ?? (AppColors.isDark ? 0 : 2);
+    _bg = readerBgById(rp['bg'] as String?) ?? readerBgForLegacyIndex(legacy);
     _index = widget.startIndex.clamp(0, (_chapters.length - 1).clamp(0, 9999));
     _scroll.addListener(_onScroll);
     _refreshCacheCount();
@@ -160,6 +129,7 @@ class _ReaderPageState extends State<ReaderPage> {
         _fromCache = true;
       });
       _restorePosition();
+      unawaited(_prefetchAround(_index));
       return;
     }
 
@@ -179,6 +149,7 @@ class _ReaderPageState extends State<ReaderPage> {
       _restorePosition();
       _saveProgress();
       _refreshCacheCount();
+      unawaited(_prefetchAround(_index));
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -203,6 +174,34 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   /// 顺序抓整本，章与章之间留点间隔，别把源站打挂
+  /// 当前章节前后各预取 5 章，翻页时直接命中本地
+  Future<void> _prefetchAround(int center) async {
+    for (var d = 1; d <= 5; d++) {
+      for (final i in [center - d, center + d]) {
+        if (i < 0 || i >= _chapters.length) continue;
+        if (!_prefetched.add(i)) continue;
+        try {
+          final cached = await NovelCache.read(
+            widget.source.id,
+            widget.book.pageUrl,
+            i,
+          );
+          if (cached != null) continue;
+          final c = await _engine.chapter(
+            widget.source,
+            _chapters[i].url,
+            fallbackTitle: _chapters[i].name,
+          );
+          await NovelCache.write(widget.source.id, widget.book.pageUrl, i, c);
+        } catch (_) {
+          // 预取失败不影响当前阅读
+        }
+      }
+    }
+    _refreshCacheCount();
+    if (mounted) setState(() {});
+  }
+
   Future<void> _cacheAll() async {
     if (_caching) return;
     Navigator.maybePop(context);
@@ -305,7 +304,7 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   Widget build(BuildContext context) {
     final tr = L.of(context)!;
-    final t = _readerThemes[_themeIndex];
+    final t = _bg;
     final dark = t.bg.computeLuminance() < 0.4;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -315,9 +314,10 @@ class _ReaderPageState extends State<ReaderPage> {
         statusBarBrightness: dark ? Brightness.dark : Brightness.light,
       ),
       child: Scaffold(
-        backgroundColor: t.bg,
+        backgroundColor: Colors.transparent,
         body: Stack(
           children: [
+            Positioned.fill(child: DecoratedBox(decoration: _bg.decoration)),
             Positioned.fill(child: _body(t)),
             if (_showControls) ...[_topBar(t), _bottomBar(t)],
             if (_caching) _cacheBanner(t),
@@ -327,7 +327,7 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  Widget _body(_ReaderTheme t) {
+  Widget _body(ReaderBg t) {
     final tr = L.of(context)!;
     if (_loading) {
       return Center(
@@ -482,7 +482,7 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  TextStyle _pageStyle(_ReaderTheme t) => TextStyle(
+  TextStyle _pageStyle(ReaderBg t) => TextStyle(
     fontSize: _fontSize,
     height: _lineHeight,
     color: t.text,
@@ -520,7 +520,7 @@ class _ReaderPageState extends State<ReaderPage> {
     return pages;
   }
 
-  Widget _pagedBody(_ReaderTheme t) {
+  Widget _pagedBody(ReaderBg t) {
     final tr = L.of(context)!;
     final c = _content;
     if (c == null || c.isEmpty) return const SizedBox.shrink();
@@ -580,7 +580,7 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  Widget _chapterFooter(_ReaderTheme t) {
+  Widget _chapterFooter(ReaderBg t) {
     final tr = L.of(context)!;
     final hasNext = _index + 1 < _chapters.length;
     final hasPrev = _index > 0;
@@ -625,48 +625,58 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  Widget _topBar(_ReaderTheme t) {
+  Widget _topBar(ReaderBg t) {
     final tr = L.of(context)!;
     return Positioned(
       top: 0,
       left: 0,
       right: 0,
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [t.bg, t.bg.withValues(alpha: 0.0)],
-          ),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: SizedBox(
-            height: 52,
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: () => Navigator.maybePop(context),
-                  icon: Icon(
-                    Icons.arrow_back_ios_new_rounded,
-                    size: 18,
-                    color: t.text,
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    widget.book.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: t.text,
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  t.bg,
+                  t.bg.withValues(alpha: 0.92),
+                  t.bg.withValues(alpha: 0.0),
+                ],
+                stops: const [0, 0.62, 1],
+              ),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: SizedBox(
+                height: 52,
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.maybePop(context),
+                      icon: Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        size: 18,
+                        color: t.text,
+                      ),
                     ),
-                  ),
+                    Expanded(
+                      child: Text(
+                        widget.book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: t.text,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
                 ),
-                const SizedBox(width: 12),
-              ],
+              ),
             ),
           ),
         ),
@@ -674,48 +684,58 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  Widget _bottomBar(_ReaderTheme t) {
+  Widget _bottomBar(ReaderBg t) {
     final tr = L.of(context)!;
     return Positioned(
       left: 0,
       right: 0,
       bottom: 0,
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [t.bg, t.bg.withValues(alpha: 0.0)],
-          ),
-        ),
-        child: SafeArea(
-          top: false,
-          minimum: const EdgeInsets.only(bottom: 14),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 18, 8, 14),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _barButton(
-                  t,
-                  Icons.skip_previous_rounded,
-                  tr.prevChapter,
-                  _index > 0 ? _prev : null,
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [
+                  t.bg,
+                  t.bg.withValues(alpha: 0.92),
+                  t.bg.withValues(alpha: 0.0),
+                ],
+                stops: const [0, 0.62, 1],
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              minimum: const EdgeInsets.only(bottom: 14),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 18, 8, 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _barButton(
+                      t,
+                      Icons.skip_previous_rounded,
+                      tr.prevChapter,
+                      _index > 0 ? _prev : null,
+                    ),
+                    _barButton(t, Icons.list_rounded, tr.catalog, _showCatalog),
+                    _barButton(
+                      t,
+                      Icons.skip_next_rounded,
+                      tr.nextChapter,
+                      _index + 1 < _chapters.length ? _next : null,
+                    ),
+                    _barButton(
+                      t,
+                      Icons.text_fields_rounded,
+                      tr.typography,
+                      _showSettings,
+                    ),
+                  ],
                 ),
-                _barButton(t, Icons.list_rounded, tr.catalog, _showCatalog),
-                _barButton(
-                  t,
-                  Icons.skip_next_rounded,
-                  tr.nextChapter,
-                  _index + 1 < _chapters.length ? _next : null,
-                ),
-                _barButton(
-                  t,
-                  Icons.text_fields_rounded,
-                  tr.typography,
-                  _showSettings,
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -724,7 +744,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Widget _barButton(
-    _ReaderTheme t,
+    ReaderBg t,
     IconData icon,
     String label,
     VoidCallback? onTap,
@@ -748,7 +768,7 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  Widget _actionButton(_ReaderTheme t, String label, VoidCallback? onTap) {
+  Widget _actionButton(ReaderBg t, String label, VoidCallback? onTap) {
     final tr = L.of(context)!;
     final enabled = onTap != null;
     return GestureDetector(
@@ -770,7 +790,7 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  Widget _cacheBanner(_ReaderTheme t) {
+  Widget _cacheBanner(ReaderBg t) {
     final tr = L.of(context)!;
     final total = _chapters.isEmpty ? 1 : _chapters.length;
     return Positioned(
@@ -822,7 +842,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   void _showCatalog() {
     final tr = L.of(context)!;
-    final t = _readerThemes[_themeIndex];
+    final t = _bg;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -843,7 +863,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   void _showSettings() {
     final tr = L.of(context)!;
-    final t = _readerThemes[_themeIndex];
+    final t = _bg;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -978,11 +998,11 @@ class _ReaderPageState extends State<ReaderPage> {
                           style: TextStyle(fontSize: 13, color: t.dim),
                         ),
                         const Spacer(),
-                        for (var i = 0; i < _readerThemes.length; i++) ...[
+                        for (final b in kReaderBgs.take(4)) ...[
                           GestureDetector(
                             onTap: () {
                               setSheet(() {});
-                              setState(() => _themeIndex = i);
+                              setState(() => _bg = b);
                               _saveReader();
                               Navigator.pop(sheetContext);
                             },
@@ -991,18 +1011,51 @@ class _ReaderPageState extends State<ReaderPage> {
                               width: 34,
                               height: 34,
                               decoration: BoxDecoration(
-                                color: _readerThemes[i].bg,
+                                color: b.bg,
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: i == _themeIndex
-                                      ? _readerThemes[i].accent
+                                  color: b.id == _bg.id
+                                      ? b.accent
                                       : t.dim.withValues(alpha: 0.35),
-                                  width: i == _themeIndex ? 2 : 1,
+                                  width: b.id == _bg.id ? 2 : 1,
                                 ),
                               ),
                             ),
                           ),
                         ],
+                        GestureDetector(
+                          onTap: () async {
+                            Navigator.pop(sheetContext);
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const ReaderBackgroundPage(),
+                              ),
+                            );
+                            if (!mounted) return;
+                            final now = _store.readerPrefs;
+                            setState(() {
+                              _bg = readerBgById(now['bg'] as String?) ?? _bg;
+                            });
+                          },
+                          child: Container(
+                            margin: const EdgeInsets.only(left: 12),
+                            width: 34,
+                            height: 34,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: t.dim.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.more_horiz_rounded,
+                              size: 18,
+                              color: t.dim,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ],
@@ -1021,11 +1074,12 @@ class _ReaderPageState extends State<ReaderPage> {
       'font': _fontSize,
       'line': double.parse(_lineHeight.toStringAsFixed(2)),
       'paged': _pagedMode,
-      'theme': _themeIndex,
+      'theme': kReaderBgs.indexOf(_bg),
+      'bg': _bg.id,
     });
   }
 
-  Widget _stepButton(_ReaderTheme t, String label, VoidCallback onTap) {
+  Widget _stepButton(ReaderBg t, String label, VoidCallback onTap) {
     final tr = L.of(context)!;
     return GestureDetector(
       onTap: onTap,
@@ -1054,7 +1108,7 @@ class _CatalogSheet extends StatefulWidget {
 
   final List<Episode> chapters;
   final int currentIndex;
-  final _ReaderTheme theme;
+  final ReaderBg theme;
   final ValueChanged<int> onPick;
 
   @override
