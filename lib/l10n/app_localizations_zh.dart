@@ -131,6 +131,9 @@ class LZh extends L {
   String get searching => '搜索中…';
 
   @override
+  String get searchTimeout => '搜索超时';
+
+  @override
   String get wallpaper => '壁纸';
 
   @override

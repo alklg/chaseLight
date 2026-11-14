@@ -59,9 +59,13 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
+  int _gen = 0;
+
   Future<void> _run(String kw) async {
     final k = kw.trim();
     if (k.isEmpty) return;
+    final t = L.of(context)!;
+    final gen = ++_gen;
     final store = context.read<AppStore>();
     final sources = store.enabledSources
         .where((s) => s.kind == widget.kind)
@@ -79,17 +83,35 @@ class _SearchPageState extends State<SearchPage> {
       ];
     });
     // 每个源一回来就先显示，不用等最慢的那个
-    final results = await _engine.searchAll(
-      sources,
-      k,
-      onEach: (r) {
-        if (!mounted) return;
-        setState(() {
-          _results = [..._results.where((e) => e.source.id != r.source.id), r];
-        });
-      },
-    );
-    if (!mounted) return;
+    final results = await _engine
+        .searchAll(
+          sources,
+          k,
+          onEach: (r) {
+            if (!mounted || gen != _gen) return;
+            setState(() {
+              // 原位替换，保持源的顺序，不要「谁先回来谁跳到最后」
+              _results = [
+                for (final e in _results) e.source.id == r.source.id ? r : e,
+              ];
+            });
+          },
+        )
+        .timeout(
+          // 全局截止：到点还没回来的源直接标超时，别让整轮陪着等
+          const Duration(seconds: 18),
+          onTimeout: () => [
+            for (final e in _results)
+              e.pending
+                  ? SourceSearchResult(
+                      source: e.source,
+                      error: t.searchTimeout,
+                      elapsed: const Duration(seconds: 18),
+                    )
+                  : e,
+          ],
+        );
+    if (!mounted || gen != _gen) return;
     setState(() {
       _results = results;
       _loading = false;

@@ -37,6 +37,7 @@
   "dlActive": "{n} tasks in progress",
   "downloadExport": "Export to file",
   "searching": "Searching…",
+  "searchTimeout": "Search timed out",
   "wallpaper": "Wallpaper",
   "darkMode": "Dark mode",
   "language": "Language",

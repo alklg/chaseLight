@@ -132,6 +132,9 @@ class LEn extends L {
   String get searching => 'Searching…';
 
   @override
+  String get searchTimeout => 'Search timed out';
+
+  @override
   String get wallpaper => 'Wallpaper';
 
   @override

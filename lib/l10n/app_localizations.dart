@@ -325,6 +325,12 @@ abstract class L {
   /// **'搜索中…'**
   String get searching;
 
+  /// No description provided for @searchTimeout.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索超时'**
+  String get searchTimeout;
+
   /// No description provided for @wallpaper.
   ///
   /// In zh, this message translates to:
