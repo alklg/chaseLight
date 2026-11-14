@@ -90,6 +90,49 @@ class SupabaseService {
     await client.auth.updateUser(UserAttributes(password: password));
   }
 
+  // ---------------- 源的云同步 ----------------
+
+  static Future<List<Map<String, dynamic>>> fetchSources() async {
+    if (!_ready) return const [];
+    final u = user;
+    if (u == null) return const [];
+    try {
+      final rows = await client
+          .from('sources')
+          .select('id,payload')
+          .eq('owner', u.id);
+      return (rows as List).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<void> pushSources(List<Map<String, dynamic>> rows) async {
+    if (!_ready) return;
+    final u = user;
+    if (u == null || rows.isEmpty) return;
+    try {
+      await client.from('sources').upsert([
+        for (final r in rows)
+          {
+            'id': r['id'],
+            'owner': u.id,
+            'payload': r['payload'],
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+      ]);
+    } catch (_) {}
+  }
+
+  static Future<void> deleteSourceRow(String id) async {
+    if (!_ready) return;
+    final u = user;
+    if (u == null) return;
+    try {
+      await client.from('sources').delete().eq('id', id).eq('owner', u.id);
+    } catch (_) {}
+  }
+
   // ---------------- 壁纸商店 ----------------
 
   static Future<List<Map<String, dynamic>>> fetchWallpapers() async {

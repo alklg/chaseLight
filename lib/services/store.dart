@@ -584,6 +584,7 @@ class AppStore extends ChangeNotifier {
   Future<void> removeSource(String id) async {
     _sources.removeWhere((s) => s.id == id);
     await _saveSources();
+    unawaited(SupabaseService.deleteSourceRow(id));
   }
 
   Future<void> toggleSource(String id, bool enabled) async {
@@ -600,6 +601,11 @@ class AppStore extends ChangeNotifier {
     _sources[i] = MediaSource.fromJson({...src.toJson(), 'id': id});
     notifyListeners();
     await _saveSources();
+    unawaited(
+      SupabaseService.pushSources([
+        {'id': id, 'payload': _sources[i].toJson()},
+      ]),
+    );
   }
 
   String exportSources() => const JsonEncoder.withIndent(
@@ -785,6 +791,30 @@ class AppStore extends ChangeNotifier {
   }
 
   /// 登录后调用：把云端的收藏并到本地（同一条只留一份，本地优先）
+  /// 登录后把云端的源补下来，再把本地缺的推上去
+  Future<void> mergeCloudSources() async {
+    final rows = await SupabaseService.fetchSources();
+    var changed = false;
+    for (final row in rows) {
+      final id = row['id'] as String?;
+      final payload = row['payload'];
+      if (id == null || payload is! Map) continue;
+      if (_sources.any((s) => s.id == id)) continue;
+      try {
+        final src = MediaSource.fromJson(Map<String, dynamic>.from(payload));
+        _sources.add(src);
+        changed = true;
+      } catch (_) {}
+    }
+    if (changed) {
+      notifyListeners();
+      await _saveSources();
+    }
+    await SupabaseService.pushSources([
+      for (final s in _sources) {'id': s.id, 'payload': s.toJson()},
+    ]);
+  }
+
   Future<void> mergeCloudFavorites() async {
     final cloud = await SyncService.pullFavorites();
     if (cloud.isEmpty) return;

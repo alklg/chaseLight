@@ -240,6 +240,7 @@ class _AuthGateState extends State<AuthGate> {
   /// 不 await——云端慢或失败都不该挡住进首页，本地数据永远是主数据。
   void _syncFromCloud() {
     final store = context.read<AppStore>();
+    unawaited(store.mergeCloudSources());
     unawaited(store.mergeCloudFavorites());
     unawaited(store.mergeCloudProgress());
     unawaited(store.mergeCloudProfile());
