@@ -863,6 +863,11 @@ class AppStore extends ChangeNotifier {
     final keys = _favorites.map((e) => e.key).toSet();
     var changed = false;
     for (final f in cloud) {
+      // 源已不存在：孤儿收藏，删云端的，也不再放回列表
+      if (!_sources.any((s) => s.id == f.sourceId)) {
+        unawaited(SyncService.removeFavorite(f));
+        continue;
+      }
       if (keys.add(f.key)) {
         _favorites.add(f);
         changed = true;
@@ -901,6 +906,11 @@ class AppStore extends ChangeNotifier {
     if (cloud.isEmpty) return;
     var changed = false;
     for (final r in cloud) {
+      // 源已经不在了（重导入换了 id）：这类记录不该再出现，顺手清掉
+      if (!_sources.any((s) => s.id == r.sourceId)) {
+        unawaited(SyncService.removeProgress(r));
+        continue;
+      }
       final remote = r.sourceName.isEmpty
           ? r.copyWith(sourceName: _sourceNameOf(r.sourceId))
           : r;

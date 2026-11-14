@@ -79,7 +79,6 @@ class SyncService {
           .from('favorites')
           .delete()
           .eq('user_id', _uid!)
-          .eq('source_id', f.sourceId)
           .eq('detail_url', f.detailUrl);
     } catch (_) {}
   }
@@ -142,7 +141,8 @@ class SyncService {
           .from('progress')
           .delete()
           .eq('user_id', _uid!)
-          .eq('source_id', r.sourceId)
+          // 只按 detail_url 删：源重新导入后 source_id 会变，
+          // 按旧 id 匹配不到，记录会变成孤儿又被合并回来
           .eq('detail_url', r.detailUrl);
     } catch (_) {}
   }
