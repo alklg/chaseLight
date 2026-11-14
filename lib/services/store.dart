@@ -709,12 +709,13 @@ class AppStore extends ChangeNotifier {
   ///
   /// 头像和背景一套逻辑：同一个桶、同一个目录，只有文件名不同。
   /// 上传失败不报错——本地这份仍然可用，下次改图会再传。
-  Future<void> setProfileImage({
+  /// 返回是否成功上传到云端；false 表示只存在本机
+  Future<bool> setProfileImage({
     required bool isCover,
     required File source,
   }) async {
     final me = _me;
-    if (me == null) return;
+    if (me == null) return false;
     final dir = await getApplicationDocumentsDirectory();
     final name = '${isCover ? 'cover' : 'avatar'}_${me.id}.jpg';
     final target = File('${dir.path}/$name');
@@ -731,7 +732,7 @@ class AppStore extends ChangeNotifier {
       isCover: isCover,
       file: target,
     );
-    if (url == null || _me == null) return;
+    if (url == null || _me == null) return false;
     _me = _me!.copyWith(
       avatarUrl: isCover ? null : url,
       coverUrl: isCover ? url : null,
@@ -744,6 +745,7 @@ class AppStore extends ChangeNotifier {
         coverUrl: isCover ? url : null,
       ),
     );
+    return true;
   }
 
   /// 登录后把云端的头像/背景下到本地当缓存。

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/user_account.dart';
@@ -189,7 +190,8 @@ class SupabaseService {
           );
       final url = client.storage.from(bucket).getPublicUrl(path);
       return '$url?v=${DateTime.now().millisecondsSinceEpoch}';
-    } catch (_) {
+    } catch (e) {
+      debugPrint('上传${isCover ? '封面' : '头像'}失败: $e');
       return null;
     }
   }

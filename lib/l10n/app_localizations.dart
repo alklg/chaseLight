@@ -991,6 +991,12 @@ abstract class L {
   /// **'导入 {n} 个，跳过 {k} 个不支持的源'**
   String importedWithSkip(Object k, Object n);
 
+  /// No description provided for @uploadImageFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传失败，图片只保存在本机'**
+  String get uploadImageFailed;
+
   /// No description provided for @importFromFile.
   ///
   /// In zh, this message translates to:

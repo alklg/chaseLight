@@ -459,6 +459,9 @@ class LZh extends L {
   }
 
   @override
+  String get uploadImageFailed => '上传失败，图片只保存在本机';
+
+  @override
   String get importFromFile => '从文件导入';
 
   @override

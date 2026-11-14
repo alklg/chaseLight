@@ -463,6 +463,9 @@ class LEn extends L {
   }
 
   @override
+  String get uploadImageFailed => 'Upload failed — saved on this device only';
+
+  @override
   String get importFromFile => 'Import from file';
 
   @override

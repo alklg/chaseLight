@@ -329,7 +329,15 @@ class _HeadCard extends StatelessWidget {
       imageQuality: 88,
     );
     if (picked == null) return;
-    await store.setProfileImage(isCover: true, source: File(picked.path));
+    final ok = await store.setProfileImage(
+      isCover: true,
+      source: File(picked.path),
+    );
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(L.of(context)!.uploadImageFailed)));
+    }
   }
 
   Future<void> _pickAvatar(BuildContext context, AppStore store) async {
@@ -340,7 +348,15 @@ class _HeadCard extends StatelessWidget {
       imageQuality: 88,
     );
     if (picked == null) return;
-    await store.setProfileImage(isCover: false, source: File(picked.path));
+    final ok = await store.setProfileImage(
+      isCover: false,
+      source: File(picked.path),
+    );
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(L.of(context)!.uploadImageFailed)));
+    }
   }
 
   String _shortId(String? id) {
