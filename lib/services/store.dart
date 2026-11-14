@@ -297,6 +297,16 @@ class AppStore extends ChangeNotifier {
     _wallpaperDim = prefs.getDouble(_kWallDim) ?? 0.30;
     _wallpaperTint = prefs.getInt(_kWallTint);
     _sources = _decodeList(prefs.getString(_kSources), MediaSource.fromJson);
+    // 已知站点修正：规则更新后不用重新导入
+    var fixed = false;
+    for (var i = 0; i < _sources.length; i++) {
+      final f = applyKnownFix(_sources[i]);
+      if (f != null) {
+        _sources[i] = f;
+        fixed = true;
+      }
+    }
+    if (fixed) unawaited(_saveSources());
     _me = _decodeMe(prefs.getString(_kUsers), prefs.getString(_kCurrentUser));
     _signature = prefs.getString(_kSig);
     _lang = prefs.getString(_kLang);

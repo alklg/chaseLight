@@ -34,38 +34,6 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
 
   final baseUrl = home.isNotEmpty ? home : Uri.parse(searchUrl).origin;
 
-  // 已知改版站点的修正规则：老的导出文件里选择器已经对不上了
-  final host = Uri.tryParse(baseUrl)?.host ?? '';
-  if (host.contains('shukuge')) {
-    return MediaSource(
-      id: 'foreign_shukuge',
-      name: (j['name'] ?? '').toString().trim().isEmpty
-          ? '书趣阁'
-          : (j['name'] ?? '').toString().trim(),
-      baseUrl: 'http://www.shukuge.info/',
-      searchUrl: 'http://www.shukuge.info/Search?wd={kw}',
-      kind: SourceKind.novel,
-      enabled: (j['activeTag'] as bool?) ?? true,
-      search: const SearchRule(
-        list: 'div.listitem',
-        name: ExtractRule('.bookdesc h2'),
-        link: ExtractRule('.bookdesc p.desc a', 'href'),
-        cover: ExtractRule('a.cover img', 'src'),
-        remark: ExtractRule('p.sp span'),
-      ),
-      detail: const DetailRule(
-        episodes: '#list dl dd a',
-        episodeName: ExtractRule(''),
-        episodeLink: ExtractRule('', 'href'),
-        // 章节页上的「章节目录」；两跳解析再去抓列表
-        episodesPage: ExtractRule('a[href\$="index.html"]', 'href'),
-      ),
-      chapter: const ChapterRule(
-        title: ExtractRule('h1'),
-        content: '#content > #content',
-      ),
-    );
-  }
   final name = (j['name'] ?? '').toString().trim();
   final pageSel = sel(cl['chapterListUrl']);
   final contentSel = sel(cr['content']);
@@ -104,5 +72,60 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
       next: nextSel.isEmpty ? null : ExtractRule(nextSel, 'href'),
       prev: prevSel.isEmpty ? null : ExtractRule(prevSel, 'href'),
     ),
+  );
+}
+
+/// 已知站点的修正规则。返回 null 表示没有针对这个站点的修正。
+({
+  String baseUrl,
+  String searchUrl,
+  SearchRule search,
+  DetailRule detail,
+  ChapterRule chapter,
+})?
+_knownRules(String host) {
+  if (host.contains('shukuge')) {
+    return (
+      baseUrl: 'http://www.shukuge.info/',
+      searchUrl: 'http://www.shukuge.info/Search?wd={kw}',
+      search: const SearchRule(
+        list: 'div.listitem',
+        name: ExtractRule('.bookdesc h2'),
+        link: ExtractRule('.bookdesc p.desc a', 'href'),
+        cover: ExtractRule('a.cover img', 'src'),
+        remark: ExtractRule('p.sp span'),
+      ),
+      detail: const DetailRule(
+        episodes: '#list dl dd a',
+        episodeName: ExtractRule(''),
+        episodeLink: ExtractRule('', 'href'),
+        // 章节页上的「章节目录」；两跳解析再去抓列表
+        episodesPage: ExtractRule('a[href\$="index.html"]', 'href'),
+      ),
+      chapter: const ChapterRule(
+        title: ExtractRule('h1'),
+        // 外层 #content 里混了上一章/下一章导航，内层才是正文
+        content: '#content > #content',
+      ),
+    );
+  }
+  return null;
+}
+
+/// 对已经在本地存在的源套用已知修正：改规则不用重新导入
+MediaSource? applyKnownFix(MediaSource src) {
+  final host = Uri.tryParse(src.baseUrl)?.host ?? '';
+  final fix = _knownRules(host);
+  if (fix == null) return null;
+  if (src.searchUrl == fix.searchUrl &&
+      src.detail?.episodes == fix.detail.episodes) {
+    return null;
+  }
+  return src.copyWith(
+    baseUrl: fix.baseUrl,
+    searchUrl: fix.searchUrl,
+    search: fix.search,
+    detail: fix.detail,
+    chapter: fix.chapter,
   );
 }
