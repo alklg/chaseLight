@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../models/media_source.dart';
 
 /// 兼容「阅读」类 App 导出的源格式：
@@ -58,6 +60,25 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
   final nextSel = sel(cr['nextChapter']);
   final prevSel = sel(cr['previousChapter']);
 
+  // 表单型搜索：formData 是一段 JSON 字符串
+  final method = (j['method'] ?? 'get').toString().toLowerCase();
+  var body = <String, String>{};
+  final rawForm = j['formData'];
+  if (rawForm is String && rawForm.trim().isNotEmpty) {
+    try {
+      final m = jsonDecode(rawForm);
+      if (m is Map) {
+        body = {
+          for (final e in m.entries)
+            e.key.toString(): e.value.toString().replaceAll(
+              '{{searchKey}}',
+              '{kw}',
+            ),
+        };
+      }
+    } catch (_) {}
+  }
+
   return MediaSource(
     id: 'foreign_${name.hashCode.abs()}',
     name: name.isEmpty ? '未命名源' : name,
@@ -75,6 +96,8 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
       link: const ExtractRule('', 'href'),
       cover: coverSel.isEmpty ? null : ExtractRule(coverSel, 'src'),
       remark: authorSel.isEmpty ? null : ExtractRule(authorSel),
+      method: method == 'post' ? 'post' : 'get',
+      body: body,
     ),
     detail: DetailRule(
       episodes: episodesSel,

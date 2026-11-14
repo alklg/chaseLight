@@ -37,6 +37,8 @@ class SearchRule {
     this.link,
     this.cover,
     this.remark,
+    this.method = 'get',
+    this.body = const {},
   });
 
   /// 匹配每一条结果的 CSS 选择器
@@ -45,6 +47,12 @@ class SearchRule {
   final ExtractRule? link;
   final ExtractRule? cover;
   final ExtractRule? remark;
+
+  /// 搜索请求方式：get / post（表单站必须是 post）
+  final String method;
+
+  /// post 时的表单字段，值里可以用 {kw}
+  final Map<String, String> body;
 
   factory SearchRule.fromJson(Map<String, dynamic> j) {
     final list = j['list'];
@@ -67,6 +75,14 @@ class SearchRule {
       link: ExtractRule.tryParse(j['link']),
       cover: ExtractRule.tryParse(j['cover']),
       remark: ExtractRule.tryParse(j['remark']),
+      method: (j['method'] as String?)?.toLowerCase() == 'post'
+          ? 'post'
+          : 'get',
+      body: {
+        if (j['body'] is Map)
+          for (final e in (j['body'] as Map).entries)
+            e.key.toString(): e.value.toString(),
+      },
     );
   }
 
@@ -76,6 +92,8 @@ class SearchRule {
     if (link != null) 'link': link!.raw,
     if (cover != null) 'cover': cover!.raw,
     if (remark != null) 'remark': remark!.raw,
+    if (method != 'get') 'method': method,
+    if (body.isNotEmpty) 'body': body,
   };
 }
 

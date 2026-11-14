@@ -116,7 +116,10 @@ class SourceRuleEngine {
       '{kw}',
       Uri.encodeQueryComponent(keyword),
     );
-    final fetched = await _load(source.resolve(rawUrl), source);
+    final target = source.resolve(rawUrl);
+    final fetched = source.search.method == 'post'
+        ? await _loadPost(target, source)
+        : await _load(target, source);
     final nodes = fetched.doc.querySelectorAll(source.search.list);
     final out = <SearchResult>[];
     final seen = <String>{};
@@ -151,6 +154,45 @@ class SourceRuleEngine {
       );
     }
     return out;
+  }
+
+  /// POST 表单搜索：字段里的 {kw} 已经替换好关键词
+  Future<_Fetched> _loadPost(Uri url, MediaSource source) async {
+    late http.Response resp;
+    try {
+      resp = await _client
+          .post(
+            url,
+            headers: {
+              ..._headers(source),
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: source.search.body,
+          )
+          .timeout(_timeoutFor(source));
+    } on TimeoutException {
+      throw SourceException('请求超时：${url.host}', code: SrcErr.timeout);
+    } catch (e) {
+      try {
+        resp = await _insecure
+            .post(
+              url,
+              headers: {
+                ..._headers(source),
+                'Content-Type': 'application/x-www-form-urlencoded',
+              },
+              body: source.search.body,
+            )
+            .timeout(_timeoutFor(source));
+      } catch (_) {
+        throw SourceException('网络错误：${_short(e)}', code: SrcErr.network);
+      }
+    }
+    if (resp.statusCode >= 400) {
+      throw SourceException('HTTP ${resp.statusCode}（${url.host}）');
+    }
+    final body = _decodeBody(resp);
+    return (doc: html_parser.parse(body), body: body, url: url);
   }
 
   /// 给「条目就是链接」的源找一个能查到封面/作者的祖先节点
@@ -415,6 +457,19 @@ class SourceRuleEngine {
       // 「第(1/3)页」「(第 1/3 页)」都算分页标记
       final compact = s.replaceAll(RegExp(r'\s+'), '');
       if (RegExp(r'^第?[\(（]?\d+/\d+[\)）]?页?$').hasMatch(compact)) {
+        continue;
+      }
+      // 站点的推广/水印行，短句才判，避免误删正文
+      if (s.length < 60 &&
+          const [
+            '求收藏',
+            '求推荐',
+            '请记住本站',
+            '一秒记住',
+            '手机用户请',
+            'wokwok',
+            '最新章节',
+          ].any(s.contains)) {
         continue;
       }
       if (t.isNotEmpty && s == t) continue;
