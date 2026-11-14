@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/drama.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/user_avatar.dart';
 import '../models/media_source.dart';
 import '../services/store.dart';
@@ -433,6 +434,14 @@ class _WatchTile extends StatelessWidget {
     return Dismissible(
       key: ValueKey(record.key),
       direction: DismissDirection.endToStart,
+      // 滑动删除太容易误触，先弹确认
+      confirmDismiss: (_) => confirmDanger(
+        context,
+        title: t.removeFromShelf,
+        message: t.removeFromShelfHint,
+        confirmLabel: t.deleteAction,
+        cancelLabel: t.cancel,
+      ),
       onDismissed: (_) => onRemove(),
       background: Container(
         alignment: Alignment.centerRight,
