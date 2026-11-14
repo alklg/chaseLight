@@ -35,3 +35,12 @@ String progressLine(WatchRecord r, L l) {
   final head = r.totalEpisodes > 0 ? '$name / ${r.totalEpisodes}' : name;
   return '$head · $rel';
 }
+
+/// 时长展示：不足 1 分钟 / 12 分钟 / 1 小时 20 分
+String spentText(Duration d, L l) {
+  if (d.inMinutes < 1) return l.spentLessMinute;
+  if (d.inMinutes < 60) return l.spentMinutes(d.inMinutes);
+  final h = d.inHours;
+  final m = d.inMinutes % 60;
+  return m == 0 ? l.spentHours(h) : l.spentHoursMinutes(h, m);
+}

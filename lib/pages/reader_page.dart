@@ -33,7 +33,7 @@ class ReaderPage extends StatefulWidget {
   State<ReaderPage> createState() => _ReaderPageState();
 }
 
-class _ReaderPageState extends State<ReaderPage> {
+class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   final _engine = SourceRuleEngine();
   final _scroll = ScrollController();
   final _pageController = PageController();
@@ -61,6 +61,7 @@ class _ReaderPageState extends State<ReaderPage> {
   late double _lineHeight;
   late ReaderBg _bg;
   final Set<int> _prefetched = {};
+  final Stopwatch _spent = Stopwatch();
   DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
 
   List<Episode> get _chapters => widget.book.episodes;
@@ -69,6 +70,8 @@ class _ReaderPageState extends State<ReaderPage> {
   void initState() {
     super.initState();
     _store = context.read<AppStore>();
+    WidgetsBinding.instance.addObserver(this);
+    _spent.start();
     final rp = _store.readerPrefs;
     _fontSize = (rp['font'] as num?)?.toDouble() ?? 18;
     _lineHeight = (rp['line'] as num?)?.toDouble() ?? 1.95;
@@ -82,7 +85,29 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _spent.start();
+    } else {
+      _flushSpent();
+    }
+  }
+
+  void _flushSpent() {
+    final d = _spent.elapsed;
+    _spent.reset();
+    if (d.inSeconds < 5) return;
+    _store.addSpent(
+      SourceKind.novel,
+      '${widget.source.id}|${widget.book.pageUrl}',
+      d,
+    );
+  }
+
+  @override
   void dispose() {
+    _flushSpent();
+    WidgetsBinding.instance.removeObserver(this);
     _saveProgress();
     _scroll.removeListener(_onScroll);
     _scroll.dispose();

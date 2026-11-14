@@ -331,6 +331,54 @@ abstract class L {
   /// **'搜索超时'**
   String get searchTimeout;
 
+  /// No description provided for @spentLessMinute.
+  ///
+  /// In zh, this message translates to:
+  /// **'不足 1 分钟'**
+  String get spentLessMinute;
+
+  /// No description provided for @spentMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 分钟'**
+  String spentMinutes(Object n);
+
+  /// No description provided for @spentHours.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 小时'**
+  String spentHours(Object n);
+
+  /// No description provided for @spentHoursMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{h} 小时 {m} 分'**
+  String spentHoursMinutes(Object h, Object m);
+
+  /// No description provided for @readTime.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读时长'**
+  String get readTime;
+
+  /// No description provided for @watchTime.
+  ///
+  /// In zh, this message translates to:
+  /// **'观看时长'**
+  String get watchTime;
+
+  /// No description provided for @totalReading.
+  ///
+  /// In zh, this message translates to:
+  /// **'总阅读'**
+  String get totalReading;
+
+  /// No description provided for @totalWatching.
+  ///
+  /// In zh, this message translates to:
+  /// **'总观看'**
+  String get totalWatching;
+
   /// No description provided for @wallpaper.
   ///
   /// In zh, this message translates to:

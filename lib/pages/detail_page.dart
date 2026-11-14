@@ -11,6 +11,7 @@ import '../services/store.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_text.dart';
+import '../utils/watch_text.dart';
 import '../widgets/app_background.dart';
 import '../widgets/pressable.dart';
 import 'downloads_page.dart';
@@ -173,6 +174,7 @@ class _DetailPageState extends State<DetailPage> {
     final title = d?.title ?? widget.fallbackTitle ?? widget.source.name;
     final record = _record;
     final starred = store.isFavorite(widget.source.id, widget.pageUrl);
+    final spent = store.spentOn('${widget.source.id}|${widget.pageUrl}');
 
     return AppBackground(
       child: Scaffold(
@@ -259,6 +261,29 @@ class _DetailPageState extends State<DetailPage> {
                         ],
                       ],
                     ),
+                    if (spent.inSeconds > 0) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(
+                            widget.source.isNovel
+                                ? Icons.menu_book_outlined
+                                : Icons.play_circle_outline_rounded,
+                            size: 13,
+                            color: AppColors.textTertiary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${widget.source.isNovel ? t.readTime : t.watchTime} '
+                            '${spentText(spent, t)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textTertiary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (d != null && (d.desc?.isNotEmpty ?? false)) ...[
                       const SizedBox(height: 14),
                       _ExpandableText(d.desc!),

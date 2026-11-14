@@ -35,6 +35,7 @@ class AppStore extends ChangeNotifier {
   static const _kAccent = 'accent.v1';
   static const _kSeeded = 'seeded.v1';
   static const _kCity = 'weatherCity.v1';
+  static const _kStats = 'stats.v1';
   static const _kWall = 'wallpaper.v1';
   static const _kWallId = 'wallpaperId.v1';
   static const _kWallDim = 'wallpaperDim.v1';
@@ -48,6 +49,14 @@ class AppStore extends ChangeNotifier {
   String? _signature;
   String? _lang;
   Map<String, dynamic> _readerPrefs = {};
+
+  int _readSeconds = 0;
+  int _watchSeconds = 0;
+  final Map<String, int> _mediaSeconds = {};
+
+  Duration get totalRead => Duration(seconds: _readSeconds);
+  Duration get totalWatch => Duration(seconds: _watchSeconds);
+  Duration spentOn(String key) => Duration(seconds: _mediaSeconds[key] ?? 0);
 
   /// 搜索历史按类型分开：搜剧名不该出现在书籍搜索里
   final Map<String, List<String>> _history = {'video': [], 'novel': []};
@@ -316,6 +325,24 @@ class AppStore extends ChangeNotifier {
       try {
         final d = jsonDecode(readerRaw);
         if (d is Map) _readerPrefs = Map<String, dynamic>.from(d);
+      } catch (_) {}
+    }
+    final statsRaw = prefs.getString(_kStats);
+    if (statsRaw != null) {
+      try {
+        final d = jsonDecode(statsRaw);
+        if (d is Map) {
+          _readSeconds = (d['read'] as num?)?.toInt() ?? 0;
+          _watchSeconds = (d['watch'] as num?)?.toInt() ?? 0;
+          final per = d['per'];
+          if (per is Map) {
+            _mediaSeconds.clear();
+            per.forEach((k, v) {
+              final n = (v as num?)?.toInt() ?? 0;
+              if (n > 0) _mediaSeconds['$k'] = n;
+            });
+          }
+        }
       } catch (_) {}
     }
     _favorites = _decodeList(prefs.getString(_kFav), FavoriteItem.fromJson);
@@ -644,6 +671,28 @@ class AppStore extends ChangeNotifier {
 
   /// 阅读器偏好：字号 / 行距 / 翻页方式 / 底色
   Map<String, dynamic> get readerPrefs => Map.unmodifiable(_readerPrefs);
+
+  /// 累加阅读 / 观看时长。key 用 `sourceId|detailUrl`，对应书架里的同一条。
+  Future<void> addSpent(SourceKind kind, String key, Duration d) async {
+    final sec = d.inSeconds;
+    if (sec <= 0) return;
+    if (kind == SourceKind.novel) {
+      _readSeconds += sec;
+    } else {
+      _watchSeconds += sec;
+    }
+    _mediaSeconds[key] = (_mediaSeconds[key] ?? 0) + sec;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kStats,
+      jsonEncode({
+        'read': _readSeconds,
+        'watch': _watchSeconds,
+        'per': _mediaSeconds,
+      }),
+    );
+  }
 
   Future<void> saveReaderPrefs(Map<String, dynamic> patch) async {
     _readerPrefs = {..._readerPrefs, ...patch};

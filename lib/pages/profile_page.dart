@@ -16,6 +16,7 @@ import '../services/store.dart';
 import '../services/supabase_service.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
+import '../utils/watch_text.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_card.dart';
 
@@ -268,6 +269,30 @@ class _HeadCard extends StatelessWidget {
                     color: (store.signature?.trim().isNotEmpty ?? false)
                         ? AppColors.textSecondary
                         : AppColors.textTertiary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: AppCard(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _Stat(
+                          label: t.totalReading,
+                          value: spentText(store.totalRead, t),
+                        ),
+                      ),
+                      Container(width: 1, height: 26, color: AppColors.divider),
+                      Expanded(
+                        child: _Stat(
+                          label: t.totalWatching,
+                          value: spentText(store.totalWatch, t),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -851,3 +876,31 @@ Future<String?> _showBirthdayPicker(
 String _fmtDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-'
     '${d.day.toString().padLeft(2, '0')}';
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          style: TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
+        ),
+      ],
+    );
+  }
+}

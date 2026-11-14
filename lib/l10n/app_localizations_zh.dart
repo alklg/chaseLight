@@ -134,6 +134,36 @@ class LZh extends L {
   String get searchTimeout => '搜索超时';
 
   @override
+  String get spentLessMinute => '不足 1 分钟';
+
+  @override
+  String spentMinutes(Object n) {
+    return '$n 分钟';
+  }
+
+  @override
+  String spentHours(Object n) {
+    return '$n 小时';
+  }
+
+  @override
+  String spentHoursMinutes(Object h, Object m) {
+    return '$h 小时 $m 分';
+  }
+
+  @override
+  String get readTime => '阅读时长';
+
+  @override
+  String get watchTime => '观看时长';
+
+  @override
+  String get totalReading => '总阅读';
+
+  @override
+  String get totalWatching => '总观看';
+
+  @override
   String get wallpaper => '壁纸';
 
   @override

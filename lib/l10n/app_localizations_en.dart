@@ -135,6 +135,36 @@ class LEn extends L {
   String get searchTimeout => 'Search timed out';
 
   @override
+  String get spentLessMinute => '<1 min';
+
+  @override
+  String spentMinutes(Object n) {
+    return '$n min';
+  }
+
+  @override
+  String spentHours(Object n) {
+    return '$n h';
+  }
+
+  @override
+  String spentHoursMinutes(Object h, Object m) {
+    return '$h h $m m';
+  }
+
+  @override
+  String get readTime => 'Reading time';
+
+  @override
+  String get watchTime => 'Watching time';
+
+  @override
+  String get totalReading => 'Total reading';
+
+  @override
+  String get totalWatching => 'Total watching';
+
+  @override
   String get wallpaper => 'Wallpaper';
 
   @override

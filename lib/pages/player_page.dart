@@ -86,7 +86,7 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-class _PlayerPageState extends State<PlayerPage> {
+class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final _engine = SourceRuleEngine();
   final _sniffed = <String>{};
   late final AppStore _store;
@@ -99,12 +99,35 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _injected = false;
   bool _starting = false;
   bool _recordRestored = false;
+  bool _landscape = false;
   DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 强制横屏 / 回到竖屏。
+  /// 只把横屏「允许」掉是不够的：手机开着竖排锁定时系统不会自己转，
+  /// 必须把方向钉死才会转，所以给一个显式开关。
+  Future<void> _toggleFullscreen() async {
+    final toLandscape = !_landscape;
+    setState(() => _landscape = toLandscape);
+    if (toLandscape) {
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else {
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _store = context.read<AppStore>();
+    WidgetsBinding.instance.addObserver(this);
+    _spent.start();
     _currentUrl = widget.episode.url;
     SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
@@ -114,12 +137,37 @@ class _PlayerPageState extends State<PlayerPage> {
     _boot();
   }
 
+  final Stopwatch _spent = Stopwatch();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _spent.start();
+    } else {
+      _flushSpent();
+    }
+  }
+
+  void _flushSpent() {
+    final d = _spent.elapsed;
+    _spent.reset();
+    if (d.inSeconds < 5) return;
+    _store.addSpent(
+      SourceKind.video,
+      '${widget.source.id}|${widget.detail.pageUrl}',
+      d,
+    );
+  }
+
   @override
   void dispose() {
+    _flushSpent();
+    WidgetsBinding.instance.removeObserver(this);
     _saveProgress(force: true);
     _video?.removeListener(_onVideoTick);
     _video?.dispose();
     _engine.dispose();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     super.dispose();
   }
@@ -341,7 +389,11 @@ class _PlayerPageState extends State<PlayerPage> {
     final t = L.of(context)!;
     switch (_phase) {
       case _Phase.playing:
-        return _VideoView(controller: _video!);
+        return _VideoView(
+          controller: _video!,
+          isFullscreen: _landscape,
+          onToggleFullscreen: _toggleFullscreen,
+        );
       case _Phase.starting:
         return Center(
           child: Column(
@@ -400,9 +452,15 @@ class _PlayerPageState extends State<PlayerPage> {
 }
 
 class _VideoView extends StatefulWidget {
-  const _VideoView({required this.controller});
+  const _VideoView({
+    required this.controller,
+    required this.isFullscreen,
+    required this.onToggleFullscreen,
+  });
 
   final VideoPlayerController controller;
+  final bool isFullscreen;
+  final VoidCallback onToggleFullscreen;
 
   @override
   State<_VideoView> createState() => _VideoViewState();
@@ -496,7 +554,11 @@ class _VideoViewState extends State<_VideoView> {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: _Controls(controller: widget.controller),
+                    child: _Controls(
+                      controller: widget.controller,
+                      isFullscreen: widget.isFullscreen,
+                      onToggleFullscreen: widget.onToggleFullscreen,
+                    ),
                   ),
                 ],
               ),
@@ -509,9 +571,15 @@ class _VideoViewState extends State<_VideoView> {
 }
 
 class _Controls extends StatelessWidget {
-  const _Controls({required this.controller});
+  const _Controls({
+    required this.controller,
+    required this.isFullscreen,
+    required this.onToggleFullscreen,
+  });
 
   final VideoPlayerController controller;
+  final bool isFullscreen;
+  final VoidCallback onToggleFullscreen;
 
   @override
   Widget build(BuildContext context) {
@@ -553,6 +621,23 @@ class _Controls extends StatelessWidget {
               Text(
                 '${controller.value.playbackSpeed.toStringAsFixed(1)}x',
                 style: const TextStyle(fontSize: 11.5, color: Colors.white38),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onToggleFullscreen,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Icon(
+                    isFullscreen
+                        ? Icons.fullscreen_exit_rounded
+                        : Icons.fullscreen_rounded,
+                    size: 20,
+                    color: Colors.white70,
+                  ),
+                ),
               ),
             ],
           ),
