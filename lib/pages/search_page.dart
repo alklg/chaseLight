@@ -111,11 +111,10 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     final t = L.of(context)!;
     final isNovel = widget.kind == SourceKind.novel;
-    final topPad = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    const topPad = 8.0;
 
     return AppBackground(
       child: Scaffold(
-        extendBodyBehindAppBar: true,
         appBar: AppBar(
           titleSpacing: 0,
           title: _SearchField(
@@ -358,12 +357,11 @@ class SourceResultsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppBackground(
       child: Scaffold(
-        extendBodyBehindAppBar: true,
         appBar: AppBar(title: Text(sourceName)),
         body: GridView.builder(
           padding: EdgeInsets.fromLTRB(
             20,
-            MediaQuery.paddingOf(context).top + kToolbarHeight + 12,
+            8,
             20,
             24 + MediaQuery.viewPaddingOf(context).bottom,
           ),
@@ -539,7 +537,7 @@ class _HistoryView extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(
         20,
-        MediaQuery.paddingOf(context).top + kToolbarHeight,
+        8,
         20,
         40,
       ),

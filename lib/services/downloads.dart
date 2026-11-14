@@ -26,6 +26,7 @@ class DownloadTask {
     this.status = DlStatus.queued,
     this.error,
     this.path,
+    this.attempts = 0,
   });
 
   final String key;
@@ -38,6 +39,7 @@ class DownloadTask {
   final DlStatus status;
   final String? error;
   final String? path;
+  final int attempts;
 
   double get progress => total <= 0 ? 0 : (done / total).clamp(0, 1);
 
@@ -47,6 +49,7 @@ class DownloadTask {
     DlStatus? status,
     String? error,
     String? path,
+    int? attempts,
   }) => DownloadTask(
     key: key,
     sourceId: sourceId,
@@ -58,6 +61,7 @@ class DownloadTask {
     status: status ?? this.status,
     error: error ?? this.error,
     path: path ?? this.path,
+    attempts: attempts ?? this.attempts,
   );
 
   Map<String, dynamic> toJson() => {
@@ -71,6 +75,7 @@ class DownloadTask {
     'status': status.name,
     if (error != null) 'error': error,
     if (path != null) 'path': path,
+    'attempts': attempts,
   };
 
   factory DownloadTask.fromJson(Map<String, dynamic> j) => DownloadTask(
@@ -87,6 +92,7 @@ class DownloadTask {
     ),
     error: j['error'] as String?,
     path: j['path'] as String?,
+    attempts: (j['attempts'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -134,7 +140,8 @@ class DownloadManager extends ChangeNotifier {
       }
     }
     notifyListeners();
-    unawaited(_pump());
+    // 冷启动网络还没就绪，等一下再跑，避免一上来全失败
+    Future<void>.delayed(const Duration(seconds: 3), () => _pump());
   }
 
   Future<DownloadTask> enqueue({
@@ -221,7 +228,22 @@ class DownloadManager extends ChangeNotifier {
         try {
           await _run(key);
         } catch (e) {
-          _patch(key, status: DlStatus.failed, error: '$e');
+          final cur = byKey(key);
+          final attempts = (cur?.attempts ?? 0) + 1;
+          final missingSource = '$e'.contains('源已删除');
+          if (!missingSource && attempts < 3) {
+            // 网络抖动先自己退避重排，不要立刻变成失败
+            _patch(
+              key,
+              status: DlStatus.queued,
+              error: '$e',
+              attempts: attempts,
+            );
+            await _save();
+            await Future.delayed(Duration(seconds: 4 * attempts));
+            continue;
+          }
+          _patch(key, status: DlStatus.failed, error: '$e', attempts: attempts);
         }
         await _save();
       }
@@ -293,6 +315,7 @@ class DownloadManager extends ChangeNotifier {
     DlStatus? status,
     String? error,
     String? path,
+    int? attempts,
   }) {
     final i = _tasks.indexWhere((t) => t.key == key);
     if (i < 0) return;
@@ -302,6 +325,7 @@ class DownloadManager extends ChangeNotifier {
       status: status,
       error: error,
       path: path,
+      attempts: attempts,
     );
     notifyListeners();
   }

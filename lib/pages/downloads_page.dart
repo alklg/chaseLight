@@ -17,7 +17,6 @@ class DownloadsPage extends StatelessWidget {
 
     return AppBackground(
       child: Scaffold(
-        extendBodyBehindAppBar: true,
         appBar: AppBar(title: Text(t.downloads)),
         body: ListenableBuilder(
           listenable: m,
@@ -34,7 +33,7 @@ class DownloadsPage extends StatelessWidget {
             return ListView.separated(
               padding: EdgeInsets.fromLTRB(
                 20,
-                MediaQuery.paddingOf(context).top + kToolbarHeight,
+                8,
                 20,
                 24 + MediaQuery.viewPaddingOf(context).bottom,
               ),
