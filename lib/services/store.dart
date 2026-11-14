@@ -950,7 +950,6 @@ class AppStore extends ChangeNotifier {
   Future<void> mergeCloudTime() async {
     final novel = await SyncService.pullMediaTime('novel');
     final video = await SyncService.pullMediaTime('video');
-    if (novel.isEmpty && video.isEmpty) return;
 
     void absorb(List<Map<String, dynamic>> rows, String kind) {
       for (final r in rows) {
