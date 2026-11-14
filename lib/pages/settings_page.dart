@@ -15,6 +15,8 @@ import '../widgets/ios_dialog.dart';
 import 'account_page.dart';
 import 'sources_page.dart';
 import '../reader/reader_bgs.dart';
+import '../services/downloads.dart';
+import 'downloads_page.dart';
 import 'reader_background_page.dart';
 import 'wallpaper_page.dart';
 
@@ -246,6 +248,16 @@ class SettingsPage extends StatelessWidget {
             _SectionLabel(t.others),
             _Card(
               children: [
+                _Row(
+                  title: t.downloads,
+                  subtitle: DownloadManager.instance.activeCount > 0
+                      ? t.dlActive(DownloadManager.instance.activeCount)
+                      : t.downloadEmptyShort,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const DownloadsPage()),
+                  ),
+                ),
                 _Row(
                   title: t.clearHistory,
                   subtitle: store.historyCount == 0

@@ -253,6 +253,72 @@ abstract class L {
   /// **'下载失败：'**
   String get downloadFailed;
 
+  /// No description provided for @downloads.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载'**
+  String get downloads;
+
+  /// No description provided for @downloadQueued.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入下载队列'**
+  String get downloadQueued;
+
+  /// No description provided for @downloadEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有下载任务'**
+  String get downloadEmpty;
+
+  /// No description provided for @downloadEmptyShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无任务'**
+  String get downloadEmptyShort;
+
+  /// No description provided for @dlQueued.
+  ///
+  /// In zh, this message translates to:
+  /// **'排队中'**
+  String get dlQueued;
+
+  /// No description provided for @dlPreparing.
+  ///
+  /// In zh, this message translates to:
+  /// **'准备中…'**
+  String get dlPreparing;
+
+  /// No description provided for @dlRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中 {done}/{total} 章'**
+  String dlRunning(Object done, Object total);
+
+  /// No description provided for @dlDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已完成 · {done} 章'**
+  String dlDone(Object done);
+
+  /// No description provided for @dlFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载失败'**
+  String get dlFailed;
+
+  /// No description provided for @dlActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 个任务进行中'**
+  String dlActive(Object n);
+
+  /// No description provided for @downloadExport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出到文件'**
+  String get downloadExport;
+
   /// No description provided for @wallpaper.
   ///
   /// In zh, this message translates to:

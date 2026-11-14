@@ -14,6 +14,7 @@ import 'services/supabase_service.dart';
 import 'services/sync_service.dart';
 import 'wallpapers/wallpapers.dart';
 import 'l10n/app_localizations.dart';
+import 'services/downloads.dart';
 import 'services/store.dart';
 import 'theme/accents.dart';
 import 'theme/app_palette.dart';
@@ -258,7 +259,10 @@ class AppBootstrap extends StatefulWidget {
 class _AppBootstrapState extends State<AppBootstrap> {
   final _store = AppStore();
   final _navKey = GlobalKey<NavigatorState>();
-  late final Future<void> _ready = _store.load();
+  late final Future<void> _ready = _store.load().then((_) async {
+    // 下载队列要在商店加载完后初始化，才能按 sourceId 找回源
+    await DownloadManager.instance.init(_store);
+  });
   StreamSubscription<Uri>? _links;
 
   @override

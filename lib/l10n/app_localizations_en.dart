@@ -90,6 +90,45 @@ class LEn extends L {
   String get downloadFailed => 'Download failed: ';
 
   @override
+  String get downloads => 'Downloads';
+
+  @override
+  String get downloadQueued => 'Added to download queue';
+
+  @override
+  String get downloadEmpty => 'No downloads yet';
+
+  @override
+  String get downloadEmptyShort => 'No tasks';
+
+  @override
+  String get dlQueued => 'Queued';
+
+  @override
+  String get dlPreparing => 'Preparing…';
+
+  @override
+  String dlRunning(Object done, Object total) {
+    return 'Downloading $done/$total';
+  }
+
+  @override
+  String dlDone(Object done) {
+    return 'Done · $done chapters';
+  }
+
+  @override
+  String get dlFailed => 'Download failed';
+
+  @override
+  String dlActive(Object n) {
+    return '$n tasks in progress';
+  }
+
+  @override
+  String get downloadExport => 'Export to file';
+
+  @override
   String get wallpaper => 'Wallpaper';
 
   @override

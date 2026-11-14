@@ -89,6 +89,45 @@ class LZh extends L {
   String get downloadFailed => '下载失败：';
 
   @override
+  String get downloads => '下载';
+
+  @override
+  String get downloadQueued => '已加入下载队列';
+
+  @override
+  String get downloadEmpty => '还没有下载任务';
+
+  @override
+  String get downloadEmptyShort => '暂无任务';
+
+  @override
+  String get dlQueued => '排队中';
+
+  @override
+  String get dlPreparing => '准备中…';
+
+  @override
+  String dlRunning(Object done, Object total) {
+    return '下载中 $done/$total 章';
+  }
+
+  @override
+  String dlDone(Object done) {
+    return '已完成 · $done 章';
+  }
+
+  @override
+  String get dlFailed => '下载失败';
+
+  @override
+  String dlActive(Object n) {
+    return '$n 个任务进行中';
+  }
+
+  @override
+  String get downloadExport => '导出到文件';
+
+  @override
   String get wallpaper => '壁纸';
 
   @override
