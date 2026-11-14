@@ -50,6 +50,8 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
         .replaceAll('{{searchKey}}', '{kw}')
         .replaceAll('{searchKey}', '{kw}'),
     kind: SourceKind.novel,
+    // 导出文件里的 activeTag 就是启停开关，16/17 都是 false
+    enabled: (j['activeTag'] as bool?) ?? true,
     search: SearchRule(
       list: listSel,
       name: ExtractRule(listSel),
