@@ -112,7 +112,7 @@ class SupabaseService {
     final u = user;
     if (u == null || rows.isEmpty) return;
     try {
-      await client.from('sources').upsert([
+      await client.from('sources').upsert(onConflict: 'id', [
         for (final r in rows)
           {
             'id': r['id'],
