@@ -40,20 +40,21 @@ class SourceRuleEngine {
   /// 慢站单独放宽：大家读首字节要 20s+
   Duration _timeoutFor(MediaSource source) {
     final host = Uri.tryParse(source.baseUrl)?.host ?? '';
-    if (host.contains('dajiadu')) return const Duration(seconds: 55);
-    if (host.contains('ixdzs')) return const Duration(seconds: 55);
-    return const Duration(seconds: 20);
+    if (host.contains('dajiadu')) return const Duration(seconds: 35);
+    if (host.contains('ixdzs')) return const Duration(seconds: 35);
+    return const Duration(seconds: 10);
   }
 
   Future<http.Response> _get(
     Uri url,
     MediaSource source, {
     bool insecure = false,
+    Duration? budget,
   }) {
     final client = insecure ? _insecure : _client;
     return client
         .get(url, headers: _headers(source))
-        .timeout(_timeoutFor(source));
+        .timeout(budget ?? _timeoutFor(source));
   }
 
   Future<_Fetched> _load(Uri url, MediaSource source) async {
@@ -64,14 +65,21 @@ class SourceRuleEngine {
       throw SourceException('请求超时：${url.host}', code: SrcErr.timeout);
     } catch (e) {
       // 握手失败/连接被重置：先换不校验证书的客户端，再退到 http
+      // 兜底重试只给 6 秒，别把失败拖成三倍时长
       try {
-        resp = await _get(url, source, insecure: true);
+        resp = await _get(
+          url,
+          source,
+          insecure: true,
+          budget: const Duration(seconds: 6),
+        );
       } catch (_) {
         if (url.scheme == 'https') {
           resp = await _get(
             url.replace(scheme: 'http'),
             source,
             insecure: true,
+            budget: const Duration(seconds: 6),
           );
         } else {
           throw SourceException('网络错误：${_short(e)}', code: SrcErr.network);
@@ -112,6 +120,7 @@ class SourceRuleEngine {
   }
 
   Future<List<SearchResult>> search(MediaSource source, String keyword) async {
+    if (source.isApi) return _searchApi(source, keyword);
     final rawUrl = source.searchUrl.replaceAll(
       '{kw}',
       Uri.encodeQueryComponent(keyword),
@@ -154,6 +163,153 @@ class SourceRuleEngine {
       );
     }
     return out;
+  }
+
+  // ---------- 采集接口（苹果 CMS `api.php/provide/vod`） ----------
+
+  /// 接口地址自带 query 时不能直接拼 `?`，统一走 Uri 合并
+  Uri _apiUri(String api, Map<String, String> params) {
+    final base = Uri.parse(api.trim());
+    return base.replace(queryParameters: {...base.queryParameters, ...params});
+  }
+
+  Future<List<Map<String, dynamic>>> _apiList(
+    Uri url,
+    MediaSource source,
+  ) async {
+    late http.Response resp;
+    try {
+      resp = await _get(url, source);
+    } on TimeoutException {
+      throw SourceException('请求超时：${url.host}', code: SrcErr.timeout);
+    } catch (e) {
+      try {
+        resp = await _get(url, source, insecure: true);
+      } catch (_) {
+        throw SourceException('网络错误：${_short(e)}', code: SrcErr.network);
+      }
+    }
+    if (resp.statusCode >= 400) {
+      throw SourceException('HTTP ${resp.statusCode}（${url.host}）');
+    }
+    final body = _decodeBody(resp).trim();
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(body);
+    } on FormatException {
+      throw SourceException('接口返回的不是 JSON（${url.host}）');
+    }
+    final raw = decoded is Map
+        ? decoded['list']
+        : (decoded is List ? decoded : null);
+    if (raw is! List) return const [];
+    return [
+      for (final e in raw)
+        if (e is Map) Map<String, dynamic>.from(e),
+    ];
+  }
+
+  Future<List<SearchResult>> _searchApi(
+    MediaSource source,
+    String keyword,
+  ) async {
+    final api = source.api!.trim();
+    final list = await _apiList(
+      _apiUri(api, {'ac': 'detail', 'wd': keyword}),
+      source,
+    );
+    final out = <SearchResult>[];
+    final seen = <String>{};
+    for (final v in list) {
+      final title = _clean((v['vod_name'] ?? '').toString());
+      final id = (v['vod_id'] ?? '').toString().trim();
+      if (title.isEmpty || id.isEmpty) continue;
+      final url = _apiUri(api, {'ac': 'detail', 'ids': id}).toString();
+      if (!seen.add(url)) continue;
+      final remark = _clean((v['vod_remarks'] ?? '').toString());
+      out.add(
+        SearchResult(
+          title: title,
+          url: url,
+          cover: _absUrl(source, (v['vod_pic'] ?? '').toString()),
+          remark: remark.isEmpty
+              ? _emptyToNull(_clean((v['vod_year'] ?? '').toString()))
+              : remark,
+          sourceId: source.id,
+          sourceName: source.name,
+          kind: source.kind,
+        ),
+      );
+    }
+    return out;
+  }
+
+  Future<DramaDetail> _detailApi(
+    MediaSource source,
+    String pageUrl, {
+    String? fallbackTitle,
+    String? fallbackCover,
+  }) async {
+    var uri = Uri.tryParse(pageUrl);
+    if (uri == null || !uri.hasScheme) {
+      uri = _apiUri(source.api!.trim(), {'ac': 'detail', 'ids': pageUrl});
+    }
+    final list = await _apiList(uri, source);
+    final v = list.isEmpty ? null : list.first;
+    final title = _clean((v?['vod_name'] ?? '').toString());
+    return DramaDetail(
+      title: title.isEmpty ? (fallbackTitle ?? source.name) : title,
+      pageUrl: pageUrl,
+      source: source,
+      cover: _absUrl(source, (v?['vod_pic'] ?? '').toString()) ?? fallbackCover,
+      desc: _plainText((v?['vod_content'] ?? '').toString()),
+      episodes: v == null
+          ? const []
+          : _apiEpisodes(source, (v['vod_play_url'] ?? '').toString()),
+    );
+  }
+
+  /// `vod_play_url` 形如 `第01集$url#第02集$url$$$另一条线路...`，
+  /// 取 m3u8 直链最多的那条线路（没有就取第一条）。
+  List<Episode> _apiEpisodes(MediaSource source, String raw) {
+    final lines = raw.split(r'$$$').where((l) => l.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return const [];
+    var best = lines.first;
+    var bestScore = -1;
+    for (final line in lines) {
+      final score = RegExp(
+        r'\.m3u8',
+        caseSensitive: false,
+      ).allMatches(line).length;
+      if (score > bestScore) {
+        bestScore = score;
+        best = line;
+      }
+    }
+    final out = <Episode>[];
+    for (final part in best.split('#')) {
+      final seg = part.trim();
+      if (seg.isEmpty) continue;
+      final at = seg.indexOf(r'$');
+      if (at <= 0) continue;
+      final name = _clean(seg.substring(0, at));
+      final link = seg.substring(at + 1).trim();
+      if (link.isEmpty) continue;
+      out.add(
+        Episode(
+          name: name.isEmpty ? '第 ${out.length + 1} 集' : name,
+          url: _abs(source, link) ?? link,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// 简介字段是 HTML 片段，取纯文本
+  String? _plainText(String html) {
+    if (html.trim().isEmpty) return null;
+    final t = _clean(html_parser.parse(html).documentElement?.text ?? html);
+    return _emptyToNull(t);
   }
 
   /// POST 表单搜索：字段里的 {kw} 已经替换好关键词
@@ -295,6 +451,14 @@ class SourceRuleEngine {
     String? fallbackTitle,
     String? fallbackCover,
   }) async {
+    if (source.isApi) {
+      return _detailApi(
+        source,
+        pageUrl,
+        fallbackTitle: fallbackTitle,
+        fallbackCover: fallbackCover,
+      );
+    }
     final fetched = await _load(Uri.parse(pageUrl), source);
     final root = fetched.doc.documentElement;
     final rule = source.detail;

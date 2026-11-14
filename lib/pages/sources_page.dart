@@ -259,15 +259,16 @@ class _SourceTile extends StatelessWidget {
                         ]
                       : [
                           _Chip(
-                            label: source.detail == null
-                                ? t.onlySearch
-                                : t.supportEpisodes,
+                            label: source.isApi || source.detail != null
+                                ? t.supportEpisodes
+                                : t.onlySearch,
                           ),
-                          _Chip(
-                            label: source.play.isDirect
-                                ? t.directPlay
-                                : t.webSniff,
-                          ),
+                          if (!source.isApi)
+                            _Chip(
+                              label: source.play.isDirect
+                                  ? t.directPlay
+                                  : t.webSniff,
+                            ),
                         ],
                 ),
               ],

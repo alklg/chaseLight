@@ -125,6 +125,10 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _boot() async {
+    // 采集接口给的常常就是 m3u8 直链，不用再开 WebView 嗅探
+    if (!widget.webOnly && _isVideoFile(widget.episode.url)) {
+      if (await _startVideo(widget.episode.url)) return;
+    }
     if (!widget.webOnly && widget.source.play.isDirect) {
       try {
         final url = await _engine.directPlayUrl(
@@ -139,6 +143,11 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!mounted) return;
     _startWeb();
   }
+
+  static bool _isVideoFile(String url) => RegExp(
+    r'\.(m3u8|mp4|flv|mpd)(\?|#|$)',
+    caseSensitive: false,
+  ).hasMatch(url);
 
   void _startWeb() {
     final t = L.of(context)!;

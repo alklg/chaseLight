@@ -598,6 +598,7 @@ class AppStore extends ChangeNotifier {
       play: src.play,
       headers: src.headers,
       enabled: src.enabled,
+      api: src.api,
     );
   }
 

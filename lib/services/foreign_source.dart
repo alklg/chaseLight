@@ -8,6 +8,22 @@ import '../models/media_source.dart';
 /// 这类源全是小说；章节列表往往在单独的目录页，靠 `chapterListRegex.chapterListUrl`
 /// 跳一次，对应我们模型里的 `DetailRule.episodesPage`。
 MediaSource? mapForeignSource(Map<String, dynamic> j) {
+  // 采集接口源（`{name, api}` 这种）：TVBox / 各类影视合集导出的常见形态，
+  // 它的 `search` 是 0/1 开关而不是规则对象，所以要在下面的守卫之前拦下来
+  final api = (j['api'] ?? '').toString().trim();
+  if (api.isNotEmpty) {
+    try {
+      return MediaSource.fromJson({
+        'id': 'api_${(j['sourceId'] ?? j['id'] ?? api).toString()}',
+        'name': j['name'],
+        'api': api,
+        'enabled': j['disabled'] != true,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
   // 我们自己的格式优先，不要误判
   if (j.containsKey('baseUrl') || j.containsKey('search')) return null;
 

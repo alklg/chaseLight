@@ -338,6 +338,7 @@ class MediaSource {
     this.browse,
     this.headers = const {},
     this.enabled = true,
+    this.api,
   });
 
   final String id;
@@ -357,11 +358,17 @@ class MediaSource {
   final BrowseRule? browse;
   final PlayRule play;
 
+  /// 采集接口地址（苹果 CMS `api.php/provide/vod` 这类）。
+  /// 有它就整条走 JSON 接口，不再抓页面、也不再需要 search/play 规则。
+  final String? api;
+
   /// 部分站点需要特定 UA / Referer
   final Map<String, String> headers;
   final bool enabled;
 
   bool get isNovel => kind == SourceKind.novel;
+
+  bool get isApi => api != null && api!.trim().isNotEmpty;
 
   MediaSource copyWith({
     String? name,
@@ -375,6 +382,7 @@ class MediaSource {
     BrowseRule? browse,
     Map<String, String>? headers,
     bool? enabled,
+    String? api,
   }) {
     return MediaSource(
       id: id,
@@ -389,6 +397,7 @@ class MediaSource {
       browse: browse ?? this.browse,
       headers: headers ?? this.headers,
       enabled: enabled ?? this.enabled,
+      api: api ?? this.api,
     );
   }
 
@@ -396,6 +405,28 @@ class MediaSource {
     final name = j['name'];
     if (name is! String || name.trim().isEmpty) {
       throw const SourceException('missing name', code: SrcErr.missingName);
+    }
+    // 采集接口源：只有 name + api，其余规则由引擎按接口协议拼
+    final api = (j['api'] ?? '').toString().trim();
+    if (api.isNotEmpty) {
+      final id = (j['id'] ?? '').toString().trim();
+      return MediaSource(
+        id: id.isEmpty ? name.trim() : id,
+        name: name.trim(),
+        baseUrl: _originOf(api),
+        searchUrl: _apiUrl(api, 'detail', 'wd={kw}'),
+        search: const SearchRule(list: 'api', name: ExtractRule('')),
+        enabled: j['enabled'] is bool ? j['enabled'] as bool : true,
+        headers: j['headers'] is Map
+            ? (j['headers'] as Map).map(
+                (k, v) => MapEntry(k.toString(), v.toString()),
+              )
+            : const {},
+        kind: (j['kind'] ?? '').toString().toLowerCase() == 'novel'
+            ? SourceKind.novel
+            : SourceKind.video,
+        api: api,
+      );
     }
     final baseUrl = (j['baseUrl'] ?? '').toString().trim();
     if (baseUrl.isEmpty)
@@ -444,20 +475,32 @@ class MediaSource {
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'baseUrl': baseUrl,
-    'searchUrl': searchUrl,
-    'search': search.toJson(),
-    if (kind == SourceKind.novel) 'kind': 'novel',
-    if (detail != null) 'detail': detail!.toJson(),
-    if (chapter != null) 'chapter': chapter!.toJson(),
-    if (browse != null) 'browse': browse!.toJson(),
-    if (kind != SourceKind.novel) 'play': play.toJson(),
-    if (headers.isNotEmpty) 'headers': headers,
-    'enabled': enabled,
-  };
+  Map<String, dynamic> toJson() {
+    // 采集接口源只存接口地址，规则由引擎按 CMS 协议拼，不落假规则
+    if (isApi) {
+      return {
+        'id': id,
+        'name': name,
+        'api': api!.trim(),
+        'enabled': enabled,
+        if (headers.isNotEmpty) 'headers': headers,
+      };
+    }
+    return {
+      'id': id,
+      'name': name,
+      'baseUrl': baseUrl,
+      'searchUrl': searchUrl,
+      'search': search.toJson(),
+      if (kind == SourceKind.novel) 'kind': 'novel',
+      if (detail != null) 'detail': detail!.toJson(),
+      if (chapter != null) 'chapter': chapter!.toJson(),
+      if (browse != null) 'browse': browse!.toJson(),
+      if (kind != SourceKind.novel) 'play': play.toJson(),
+      if (headers.isNotEmpty) 'headers': headers,
+      'enabled': enabled,
+    };
+  }
 
   /// 把可能相对的地址补成绝对地址。
   /// 注意统一走 Uri.resolve：手写 replace(path:) 会把 `?query` 当成路径转义掉。
@@ -471,4 +514,20 @@ class MediaSource {
     final base = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
     return Uri.parse(base).resolve(p);
   }
+}
+
+/// 采集接口的地址可能自带 query（`.../vod/at/json`），拼参数要判断用 ? 还是 &
+String _apiUrl(String api, String ac, [String? extra]) {
+  final sep = api.contains('?') ? '&' : '?';
+  final tail = extra == null || extra.isEmpty ? '' : '&$extra';
+  return '$api${sep}ac=$ac$tail';
+}
+
+/// 只取协议 + 域名，给「源列表」显示用
+String _originOf(String url) {
+  final u = Uri.tryParse(url);
+  if (u == null || u.host.isEmpty) return url;
+  return u.hasPort
+      ? '${u.scheme}://${u.host}:${u.port}'
+      : '${u.scheme}://${u.host}';
 }
