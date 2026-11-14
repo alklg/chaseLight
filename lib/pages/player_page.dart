@@ -103,18 +103,25 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// 强制横屏 / 回到竖屏。
-  /// 只把横屏「允许」掉是不够的：手机开着竖排锁定时系统不会自己转，
-  /// 必须把方向钉死才会转，所以给一个显式开关。
+  /// 只把横屏「允许」掉是不够的：手机开着竖排锁定时系统不会自己转。
+  /// 另外 iOS 16+ 上如果一次就请求「左右横屏都允许」，而手机正竖着拿，
+  /// 系统会等一个和姿势匹配的方向，结果就是不转——所以先钉死一个方向，
+  /// 转过去之后再放开另一个，这样翻转手机也能跟着翻。
   Future<void> _toggleFullscreen() async {
-    final toLandscape = !_landscape;
-    setState(() => _landscape = toLandscape);
-    if (toLandscape) {
+    if (!_landscape) {
+      setState(() => _landscape = true);
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (!mounted || !_landscape) return;
       await SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ]);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     } else {
+      setState(() => _landscape = false);
       await SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.portraitUp,
       ]);
@@ -129,11 +136,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _spent.start();
     _currentUrl = widget.episode.url;
-    SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    // 竖屏进页面，横竖屏只由控制条上的全屏按钮决定，不跟手机姿势走
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     _boot();
   }
 
@@ -554,10 +558,14 @@ class _VideoViewState extends State<_VideoView> {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: _Controls(
-                      controller: widget.controller,
-                      isFullscreen: widget.isFullscreen,
-                      onToggleFullscreen: widget.onToggleFullscreen,
+                    // 控制条淡出后不能再吃点击，不然点到的是看不见的按钮
+                    child: IgnorePointer(
+                      ignoring: !_controlsVisible,
+                      child: _Controls(
+                        controller: widget.controller,
+                        isFullscreen: widget.isFullscreen,
+                        onToggleFullscreen: widget.onToggleFullscreen,
+                      ),
                     ),
                   ),
                 ],
