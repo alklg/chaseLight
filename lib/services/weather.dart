@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
@@ -329,6 +330,25 @@ class WeatherService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// 反查坐标对应的城市名。失败就返回 null，由调用方退回兜底文案。
+  static Future<String?> cityNameAt(double lat, double lon) async {
+    try {
+      final list = await placemarkFromCoordinates(lat, lon);
+      if (list.isEmpty) return null;
+      final p = list.first;
+      for (final c in [
+        p.locality,
+        p.subAdministrativeArea,
+        p.administrativeArea,
+        p.name,
+      ]) {
+        final v = (c ?? '').trim();
+        if (v.isNotEmpty) return v;
+      }
+    } catch (_) {}
+    return null;
   }
 
   static Future<WeatherNow> load(WeatherCity city, {bool force = false}) {

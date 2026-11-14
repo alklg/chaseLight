@@ -46,10 +46,14 @@ class _WeatherBarState extends State<WeatherBar> {
         // 没选过 → 先问定位
         final pos = await WeatherService.locate();
         if (pos != null) {
+          // 用反查到的真实城市名，不要显示「当前位置」四个字
+          final name =
+              await WeatherService.cityNameAt(pos.latitude, pos.longitude) ??
+              t.currentLocation;
           w = await WeatherService.loadAt(
             pos.latitude,
             pos.longitude,
-            t.currentLocation,
+            name,
             force: force,
           );
         } else {
@@ -181,10 +185,13 @@ class _WeatherSheetState extends State<_WeatherSheet> {
       if (city == t.currentLocation) {
         final pos = await WeatherService.locate();
         if (pos != null) {
+          final name =
+              await WeatherService.cityNameAt(pos.latitude, pos.longitude) ??
+              t.currentLocation;
           w = await WeatherService.loadAt(
             pos.latitude,
             pos.longitude,
-            t.currentLocation,
+            name,
             force: true,
           );
         }
@@ -418,7 +425,8 @@ class _WeatherSheetState extends State<_WeatherSheet> {
                   itemCount: kCities.length + 1,
                   itemBuilder: (_, i) {
                     if (i == 0) {
-                      final active = _now.city == t.currentLocation;
+                      // 跟随定位时 weatherCity 为空；不能拿城市名和「当前位置」比
+                      final active = store.weatherCity.isEmpty;
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () async {
