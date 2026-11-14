@@ -29,12 +29,27 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
   final episodesSel = itemSel.isEmpty
       ? ''
       : [containerSel, itemSel].where((e) => e.isNotEmpty).join(' ');
-  // 没有搜索结果或章节项就没法用，交给调用方报原本的错
-  if (listSel.isEmpty || episodesSel.isEmpty) return null;
+  // 没有搜索结果、没有搜索地址、没有章节项都没法用，交给调用方报原本的错
+  if (listSel.isEmpty || episodesSel.isEmpty || searchUrl.isEmpty) return null;
 
   final baseUrl = home.isNotEmpty ? home : Uri.parse(searchUrl).origin;
-
   final name = (j['name'] ?? '').toString().trim();
+
+  // 已知站点直接给修正后的规则
+  final known = _knownRules(baseUrl);
+  if (known != null) {
+    return MediaSource(
+      id: 'foreign_${(name.isEmpty ? 'src' : name).hashCode.abs()}',
+      name: name.isEmpty ? '未命名源' : name,
+      baseUrl: known.baseUrl,
+      searchUrl: known.searchUrl,
+      kind: SourceKind.novel,
+      enabled: (j['activeTag'] as bool?) ?? true,
+      search: known.search,
+      detail: known.detail,
+      chapter: known.chapter,
+    );
+  }
   final pageSel = sel(cl['chapterListUrl']);
   final contentSel = sel(cr['content']);
   final titleSel = sel(cr['name']);
@@ -85,6 +100,30 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
   ChapterRule chapter,
 })?
 _knownRules(String host) {
+  if (host.contains('dajiadu')) {
+    return (
+      baseUrl: 'https://www.dajiadu.cc/',
+      searchUrl: 'https://www.dajiadu.cc/search.php?q={kw}',
+      search: const SearchRule(
+        list: 'div.box.hot div.row > div',
+        name: ExtractRule('dl dd h3 a'),
+        link: ExtractRule('dl dd h3 a', 'href'),
+        cover: ExtractRule('dl dt a img', 'src'),
+        remark: ExtractRule('dd.book_other span'),
+      ),
+      detail: const DetailRule(
+        episodes: '.book_list.book_list2 li a',
+        episodeName: ExtractRule(''),
+        episodeLink: ExtractRule('', 'href'),
+      ),
+      chapter: const ChapterRule(
+        title: ExtractRule('h1'),
+        content: 'article.font_max',
+        // 站内把「下一页」也叫下一章，引擎按同章分页自动拼
+        next: ExtractRule('#next1', 'href'),
+      ),
+    );
+  }
   if (host.contains('shukuge')) {
     return (
       baseUrl: 'http://www.shukuge.info/',

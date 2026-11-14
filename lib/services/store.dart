@@ -455,10 +455,16 @@ class AppStore extends ChangeNotifier {
     if (raw == null || raw.isEmpty) return <T>[];
     try {
       final list = jsonDecode(raw) as List;
-      return list
-          .whereType<Map>()
-          .map((e) => from(Map<String, dynamic>.from(e)))
-          .toList();
+      // 逐条解析：坏掉一条不能把整批都丢掉
+      final out = <T>[];
+      for (final e in list.whereType<Map>()) {
+        try {
+          out.add(from(Map<String, dynamic>.from(e)));
+        } catch (err) {
+          debugPrint('跳过一条无法解析的本地数据: $err');
+        }
+      }
+      return out;
     } catch (e) {
       debugPrint('读取本地数据失败: $e');
       return <T>[];

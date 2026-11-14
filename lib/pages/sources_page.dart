@@ -566,6 +566,12 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
                       ),
                     ),
                   ),
+                  if (isJson)
+                    IconButton(
+                      onPressed: () => FocusScope.of(context).unfocus(),
+                      icon: const Icon(Icons.keyboard_hide_rounded, size: 20),
+                      color: AppColors.textTertiary,
+                    ),
                   TextButton.icon(
                     onPressed: _busy ? null : _pickFile,
                     icon: const Icon(Icons.folder_open_rounded, size: 17),

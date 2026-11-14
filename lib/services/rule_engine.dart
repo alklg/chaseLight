@@ -36,7 +36,7 @@ class SourceRuleEngine {
               ...source.headers,
             },
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw SourceException('请求超时：${url.host}', code: SrcErr.timeout);
     } catch (e) {
@@ -87,7 +87,10 @@ class SourceRuleEngine {
     for (final node in nodes) {
       // 「阅读」格式的 title 选择器直接命中书名链接，条目本身就是 <a>：
       // 名字取自身文本，封面/作者到最近的祖先里找
-      final scope = _scopeFor(node, source.search);
+      // 只有「条目就是链接」的源才需要往祖先找；容器型源就用条目本身
+      final scope = source.search.name.takesSelf
+          ? _scopeFor(node, source.search)
+          : node;
       final title = source.search.name.takesSelf
           ? _clean(node.text)
           : _text(scope, source.search.name);
@@ -294,29 +297,99 @@ class SourceRuleEngine {
       if (rule.title != null) title = _text(root, rule.title!);
       if (rule.next != null) next = _attr(root, rule.next!);
       if (rule.prev != null) prev = _attr(root, rule.prev!);
-      for (final selector in rule.content.split(',')) {
-        final sel = selector.trim();
-        if (sel.isEmpty) continue;
-        final el = fetched.doc.querySelector(sel);
-        if (el != null && _meaningfulLength(el) >= 40) {
-          container = el;
-          break;
-        }
-      }
+      container = _contentOf(fetched.doc, rule);
     }
 
     final paragraphs = container == null
-        ? const <String>[]
+        ? <String>[]
         : extractParagraphs(container);
+
+    // 一章被切成几页的站（如 550389.html → 550389_2.html）：
+    // 「下一章」其实指向下一页，顺着抓完再拼起来
+    var nextUrl = _abs(source, next);
+    var cursor = nextUrl;
+    var pages = 0;
+    while (cursor != null &&
+        pages < 6 &&
+        _isSameChapterPage(chapterUrl, cursor)) {
+      final more = await _load(Uri.parse(cursor), source);
+      final c = _contentOf(more.doc, rule);
+      if (c != null) paragraphs.addAll(extractParagraphs(c));
+      final r = more.doc.documentElement;
+      cursor = r != null && rule.next != null
+          ? _abs(source, _attr(r, rule.next!))
+          : null;
+      pages++;
+    }
+    if (pages > 0) nextUrl = cursor;
+
+    final clean = _tidyParagraphs(paragraphs, title ?? fallbackTitle);
 
     return ChapterContent(
       title: _clean(title ?? fallbackTitle ?? ''),
       url: chapterUrl,
-      paragraphs: paragraphs,
-      nextUrl: _abs(source, next),
+      paragraphs: clean,
+      nextUrl: nextUrl,
       prevUrl: _abs(source, prev),
-      charCount: paragraphs.fold<int>(0, (n, p) => n + p.length),
+      charCount: clean.fold<int>(0, (n, p) => n + p.length),
     );
+  }
+
+  dom.Element? _contentOf(dom.Document doc, ChapterRule rule) {
+    for (final selector in rule.content.split(',')) {
+      final sel = selector.trim();
+      if (sel.isEmpty) continue;
+      final el = doc.querySelector(sel);
+      if (el != null && _meaningfulLength(el) >= 40) return el;
+    }
+    return null;
+  }
+
+  /// 判断 next 是「同一章的第 N 页」还是「下一章」
+  bool _isSameChapterPage(String current, String next) {
+    String stem(Uri u) {
+      final seg = u.pathSegments.isEmpty ? '' : u.pathSegments.last;
+      return seg.replaceAll(RegExp(r'(_\d+|p\d+)?\.html?$'), '');
+    }
+
+    try {
+      final a = Uri.parse(current);
+      final b = Uri.parse(next);
+      if (a.host != b.host) return false;
+      return stem(a) == stem(b);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 去掉「(第 1/3 页)」这类分页标记，以及和章节名重复的首行
+  List<String> _tidyParagraphs(List<String> input, String? title) {
+    final out = <String>[];
+    final t = (title ?? '').trim();
+    for (final raw in input) {
+      var s = raw.trim();
+      if (s.isEmpty) continue;
+      s = s
+          .replaceAll(
+            RegExp(r'\s*[\(（]\s*第\s*\d+\s*/\s*\d+\s*页\s*[\)）]\s*$'),
+            '',
+          )
+          .trim();
+      if (s.isEmpty) continue;
+      if (RegExp(r'^[\(（]?\s*第\s*\d+\s*/\s*\d+\s*页\s*[\)）]?$').hasMatch(s)) {
+        continue;
+      }
+      if (t.isNotEmpty && s == t) continue;
+      if (t.isNotEmpty && s.startsWith(t) && s.length <= t.length + 6) continue;
+      out.add(s);
+    }
+    // 首段如果是「第 482 章 尾声（完）」这种章节标题，去掉
+    if (out.length > 1 &&
+        out.first.length <= 40 &&
+        RegExp(r'^第\s*[0-9零一二三四五六七八九十百千]+\s*章').hasMatch(out.first)) {
+      out.removeAt(0);
+    }
+    return out;
   }
 
   /// direct 模式下从播放页里抠出真正的视频地址
