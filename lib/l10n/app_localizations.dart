@@ -397,6 +397,18 @@ abstract class L {
   /// **'删除'**
   String get deleteAction;
 
+  /// No description provided for @removeFromWatching.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出在看？'**
+  String get removeFromWatching;
+
+  /// No description provided for @removeFromWatchingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'这部剧的观看进度和收藏都会被删除。'**
+  String get removeFromWatchingHint;
+
   /// No description provided for @wallpaper.
   ///
   /// In zh, this message translates to:

@@ -40,6 +40,43 @@ class SyncService {
   // ---------------- 资料 ----------------
 
   /// 登录后调用：把云端资料拉回来（只取本地还没填的字段，见 store）。
+  /// 单本时长：小说和视频分两张表，key 用 detail_url
+  static String _timeTable(String kind) =>
+      kind == 'novel' ? 'novel_time' : 'video_time';
+
+  static Future<void> pushMediaTime({
+    required String kind,
+    required String sourceId,
+    required String detailUrl,
+    required String title,
+    required int seconds,
+  }) async {
+    if (!_ready) return;
+    try {
+      await SupabaseService.client.from(_timeTable(kind)).upsert({
+        'user_id': _uid,
+        'detail_url': detailUrl,
+        'source_id': sourceId,
+        'title': title,
+        'seconds': seconds,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'user_id,detail_url');
+    } catch (_) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> pullMediaTime(String kind) async {
+    if (!_ready) return const [];
+    try {
+      final rows = await SupabaseService.client
+          .from(_timeTable(kind))
+          .select('detail_url,source_id,title,seconds')
+          .eq('user_id', _uid!);
+      return (rows as List).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// 阅读/观看总时长，直接存 profiles 两列（换设备以较大值为准）
   static Future<void> pushStats({required int read, required int watch}) async {
     if (!_ready) return;

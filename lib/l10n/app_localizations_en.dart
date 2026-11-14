@@ -175,6 +175,13 @@ class LEn extends L {
   String get deleteAction => 'Delete';
 
   @override
+  String get removeFromWatching => 'Remove from watching?';
+
+  @override
+  String get removeFromWatchingHint =>
+      'Watch progress and favorite will both be deleted.';
+
+  @override
   String get wallpaper => 'Wallpaper';
 
   @override

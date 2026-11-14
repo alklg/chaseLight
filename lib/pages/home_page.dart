@@ -437,8 +437,12 @@ class _WatchTile extends StatelessWidget {
       // 滑动删除太容易误触，先弹确认
       confirmDismiss: (_) => confirmDanger(
         context,
-        title: t.removeFromShelf,
-        message: t.removeFromShelfHint,
+        title: record.kind == SourceKind.novel
+            ? t.removeFromShelf
+            : t.removeFromWatching,
+        message: record.kind == SourceKind.novel
+            ? t.removeFromShelfHint
+            : t.removeFromWatchingHint,
         confirmLabel: t.deleteAction,
         cancelLabel: t.cancel,
       ),

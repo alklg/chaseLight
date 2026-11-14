@@ -99,7 +99,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (d.inSeconds < 5) return;
     _store.addSpent(
       SourceKind.novel,
-      '${widget.source.id}|${widget.book.pageUrl}',
+      widget.source.id,
+      widget.book.pageUrl,
+      widget.book.title,
       d,
     );
   }

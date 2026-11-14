@@ -158,7 +158,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (d.inSeconds < 5) return;
     _store.addSpent(
       SourceKind.video,
-      '${widget.source.id}|${widget.detail.pageUrl}',
+      widget.source.id,
+      widget.detail.pageUrl,
+      widget.detail.title,
       d,
     );
   }

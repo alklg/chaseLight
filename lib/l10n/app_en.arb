@@ -49,6 +49,8 @@
   "removeFromShelf": "Remove from shelf?",
   "removeFromShelfHint": "Reading progress and favorite will both be deleted.",
   "deleteAction": "Delete",
+  "removeFromWatching": "Remove from watching?",
+  "removeFromWatchingHint": "Watch progress and favorite will both be deleted.",
   "wallpaper": "Wallpaper",
   "darkMode": "Dark mode",
   "language": "Language",

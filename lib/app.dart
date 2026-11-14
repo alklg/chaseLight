@@ -244,6 +244,7 @@ class _AuthGateState extends State<AuthGate> {
   void _syncFromCloud() {
     final store = context.read<AppStore>();
     unawaited(store.mergeCloudSources());
+    unawaited(store.mergeCloudTime());
     unawaited(store.mergeCloudFavorites());
     unawaited(store.mergeCloudProgress());
     unawaited(store.mergeCloudProfile());

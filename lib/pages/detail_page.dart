@@ -174,7 +174,7 @@ class _DetailPageState extends State<DetailPage> {
     final title = d?.title ?? widget.fallbackTitle ?? widget.source.name;
     final record = _record;
     final starred = store.isFavorite(widget.source.id, widget.pageUrl);
-    final spent = store.spentOn('${widget.source.id}|${widget.pageUrl}');
+    final spent = store.spentOn(widget.pageUrl);
 
     return AppBackground(
       child: Scaffold(

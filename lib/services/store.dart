@@ -52,7 +52,10 @@ class AppStore extends ChangeNotifier {
 
   int _readSeconds = 0;
   int _watchSeconds = 0;
+
+  /// key = detailUrl，值为累计秒数；kind 记在 _mediaKind
   final Map<String, int> _mediaSeconds = {};
+  final Map<String, String> _mediaKind = {};
 
   Duration get totalRead => Duration(seconds: _readSeconds);
   Duration get totalWatch => Duration(seconds: _watchSeconds);
@@ -350,7 +353,18 @@ class AppStore extends ChangeNotifier {
             _mediaSeconds.clear();
             per.forEach((k, v) {
               final n = (v as num?)?.toInt() ?? 0;
-              if (n > 0) _mediaSeconds['$k'] = n;
+              if (n <= 0) return;
+              // 老数据 key 是 sourceId|url，迁移成 url
+              final key = '$k'.contains('|') ? '$k'.split('|').last : '$k';
+              _mediaSeconds[key] = (_mediaSeconds[key] ?? 0) + n;
+            });
+          }
+          final kinds = d['kinds'];
+          if (kinds is Map) {
+            _mediaKind.clear();
+            kinds.forEach((k, v) {
+              final key = '$k'.contains('|') ? '$k'.split('|').last : '$k';
+              _mediaKind[key] = '$v';
             });
           }
         }
@@ -684,15 +698,23 @@ class AppStore extends ChangeNotifier {
   Map<String, dynamic> get readerPrefs => Map.unmodifiable(_readerPrefs);
 
   /// 累加阅读 / 观看时长。key 用 `sourceId|detailUrl`，对应书架里的同一条。
-  Future<void> addSpent(SourceKind kind, String key, Duration d) async {
+  Future<void> addSpent(
+    SourceKind kind,
+    String sourceId,
+    String detailUrl,
+    String title,
+    Duration d,
+  ) async {
     final sec = d.inSeconds;
     if (sec <= 0) return;
+    final key = detailUrl;
     if (kind == SourceKind.novel) {
       _readSeconds += sec;
     } else {
       _watchSeconds += sec;
     }
     _mediaSeconds[key] = (_mediaSeconds[key] ?? 0) + sec;
+    _mediaKind[key] = kind == SourceKind.novel ? 'novel' : 'video';
     notifyListeners();
     await _persistStats();
     unawaited(SyncService.pushStats(read: _readSeconds, watch: _watchSeconds));
@@ -706,6 +728,7 @@ class AppStore extends ChangeNotifier {
         'read': _readSeconds,
         'watch': _watchSeconds,
         'per': _mediaSeconds,
+        'kinds': _mediaKind,
       }),
     );
   }
@@ -921,6 +944,55 @@ class AppStore extends ChangeNotifier {
     await SupabaseService.pushSources([
       for (final s in _sources) {'id': s.id, 'payload': s.toJson()},
     ]);
+  }
+
+  /// 登录后合并单本时长：按 detail_url 取较大值，再回写总量
+  Future<void> mergeCloudTime() async {
+    final novel = await SyncService.pullMediaTime('novel');
+    final video = await SyncService.pullMediaTime('video');
+    if (novel.isEmpty && video.isEmpty) return;
+
+    void absorb(List<Map<String, dynamic>> rows, String kind) {
+      for (final r in rows) {
+        final url = (r['detail_url'] ?? '').toString();
+        if (url.isEmpty) return;
+        final sec = (r['seconds'] as num?)?.toInt() ?? 0;
+        if (sec > (_mediaSeconds[url] ?? 0)) _mediaSeconds[url] = sec;
+        _mediaKind[url] = kind;
+      }
+    }
+
+    absorb(novel, 'novel');
+    absorb(video, 'video');
+
+    var sumRead = 0;
+    var sumWatch = 0;
+    _mediaSeconds.forEach((k, v) {
+      if (_mediaKind[k] == 'video') {
+        sumWatch += v;
+      } else {
+        sumRead += v;
+      }
+    });
+    if (sumRead > _readSeconds) _readSeconds = sumRead;
+    if (sumWatch > _watchSeconds) _watchSeconds = sumWatch;
+
+    notifyListeners();
+    await _persistStats();
+
+    // 把本地更长的补上去
+    for (final e in _mediaSeconds.entries) {
+      final kind = _mediaKind[e.key] ?? 'novel';
+      unawaited(
+        SyncService.pushMediaTime(
+          kind: kind,
+          sourceId: '',
+          detailUrl: e.key,
+          title: '',
+          seconds: e.value,
+        ),
+      );
+    }
   }
 
   Future<void> mergeCloudFavorites() async {

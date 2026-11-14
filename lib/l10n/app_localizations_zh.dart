@@ -173,6 +173,12 @@ class LZh extends L {
   String get deleteAction => '删除';
 
   @override
+  String get removeFromWatching => '移出在看？';
+
+  @override
+  String get removeFromWatchingHint => '这部剧的观看进度和收藏都会被删除。';
+
+  @override
   String get wallpaper => '壁纸';
 
   @override
