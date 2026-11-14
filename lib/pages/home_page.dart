@@ -288,7 +288,7 @@ class _Feed extends StatelessWidget {
               itemBuilder: (context, i) => _WatchTile(
                 record: list[i],
                 onTap: () => onOpen(list[i]),
-                onRemove: () => store.removeWatch(list[i].key),
+                onRemove: () => store.removeFromShelf(list[i].key),
               ),
             ),
           ),
