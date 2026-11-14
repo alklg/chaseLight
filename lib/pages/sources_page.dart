@@ -475,6 +475,13 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
     super.dispose();
   }
 
+  /// 主动收键盘。iOS 上输入框被移出树之后会留下「没有焦点但键盘还在」的状态，
+  /// 这时只 unfocus 收不掉，得再直接让系统收一次。
+  void _hideKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+  }
+
   /// 从文件读一份源 JSON（小说/视频都行，kind 由 JSON 自己决定）
   Future<void> _pickFile() async {
     final t = L.of(context)!;
@@ -491,6 +498,7 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
         _mode = _ImportMode.json;
         _error = null;
       });
+      _hideKeyboard();
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = '${t.fileReadFailed} $e');
@@ -499,6 +507,7 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
 
   Future<void> _submit() async {
     final t = L.of(context)!;
+    _hideKeyboard();
     setState(() {
       _busy = true;
       _error = null;
@@ -575,7 +584,7 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
                   ),
                   if (isJson)
                     IconButton(
-                      onPressed: () => FocusScope.of(context).unfocus(),
+                      onPressed: _hideKeyboard,
                       icon: const Icon(Icons.keyboard_hide_rounded, size: 20),
                       color: AppColors.textTertiary,
                     ),
@@ -597,6 +606,7 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
                 onChanged: (m) => setState(() {
                   _mode = m;
                   _error = null;
+                  _hideKeyboard();
                 }),
               ),
             ),
@@ -664,7 +674,6 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                 child: TextField(
                   controller: _domain,
-                  autofocus: true,
                   keyboardType: TextInputType.url,
                   autocorrect: false,
                   textInputAction: TextInputAction.done,
