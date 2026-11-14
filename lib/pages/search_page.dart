@@ -210,7 +210,7 @@ class _SearchPageState extends State<SearchPage> {
                               ),
                           delegate: SliverChildBuilderDelegate(
                             (context, i) => _ResultCard(item: r.items[i]),
-                            childCount: r.items.length,
+                            childCount: r.items.length > 3 ? 3 : r.items.length,
                           ),
                         ),
                       ),
@@ -286,33 +286,96 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = L.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 26, 20, 10),
-      child: Row(
-        children: [
-          Container(
-            width: 3,
-            height: 13,
-            decoration: BoxDecoration(
-              color: result.failed ? AppColors.textTertiary : AppColors.primary,
-              borderRadius: BorderRadius.circular(2),
-            ),
+    final more = result.items.length > 3;
+    final row = Row(
+      children: [
+        Container(
+          width: 3,
+          height: 13,
+          decoration: BoxDecoration(
+            color: result.failed ? AppColors.textTertiary : AppColors.primary,
+            borderRadius: BorderRadius.circular(2),
           ),
-          const SizedBox(width: 8),
-          Text(
-            result.source.name,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          result.source.name,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
           ),
-          const Spacer(),
-          Text(
-            result.failed ? t.failed : t.resultItemCount(result.items.length),
-            style: TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
+        ),
+        const Spacer(),
+        Text(
+          result.failed ? t.failed : t.resultItemCount(result.items.length),
+          style: TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
+        ),
+        if (more) ...[
+          const SizedBox(width: 2),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 17,
+            color: AppColors.textTertiary,
           ),
         ],
+      ],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 26, 20, 10),
+      child: more
+          ? GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SourceResultsPage(
+                    sourceName: result.source.name,
+                    items: result.items,
+                  ),
+                ),
+              ),
+              child: row,
+            )
+          : row,
+    );
+  }
+}
+
+/// 某个源的全部搜索结果
+class SourceResultsPage extends StatelessWidget {
+  const SourceResultsPage({
+    super.key,
+    required this.sourceName,
+    required this.items,
+  });
+
+  final String sourceName;
+  final List<SearchResult> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppBackground(
+      child: Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: AppBar(title: Text(sourceName)),
+        body: GridView.builder(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            MediaQuery.paddingOf(context).top + kToolbarHeight + 12,
+            20,
+            24 + MediaQuery.viewPaddingOf(context).bottom,
+          ),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 14,
+            crossAxisSpacing: 11,
+            childAspectRatio: 0.5,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, i) => _ResultCard(item: items[i]),
+        ),
       ),
     );
   }
