@@ -27,12 +27,16 @@ class SourceSearchResult {
     this.items = const [],
     this.error,
     this.elapsed = Duration.zero,
+    this.pending = false,
   });
 
   final MediaSource source;
   final List<SearchResult> items;
   final String? error;
   final Duration elapsed;
+
+  /// 这个源还在请求中（先占位，结果回来再替换）
+  final bool pending;
 
   bool get failed => error != null;
 }

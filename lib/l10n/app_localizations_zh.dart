@@ -128,6 +128,9 @@ class LZh extends L {
   String get downloadExport => '导出到文件';
 
   @override
+  String get searching => '搜索中…';
+
+  @override
   String get wallpaper => '壁纸';
 
   @override

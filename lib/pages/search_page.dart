@@ -72,6 +72,12 @@ class _SearchPageState extends State<SearchPage> {
       _results = const [];
     });
     unawaited(store.addHistory(widget.kind, k));
+    // 先按源占位，让「并发」被看见，而不是等慢源全回来才出现
+    setState(() {
+      _results = [
+        for (final s in sources) SourceSearchResult(source: s, pending: true),
+      ];
+    });
     // 每个源一回来就先显示，不用等最慢的那个
     final results = await _engine.searchAll(
       sources,
@@ -141,7 +147,7 @@ class _SearchPageState extends State<SearchPage> {
             const SizedBox(width: 4),
           ],
         ),
-        body: _loading
+        body: _loading && _results.isEmpty
             ? Padding(
                 padding: EdgeInsets.only(top: topPad),
                 child: _LoadingView(),
@@ -190,7 +196,9 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                   for (final r in _results) ...[
                     SliverToBoxAdapter(child: _SectionHeader(result: r)),
-                    if (r.failed)
+                    if (r.pending)
+                      SliverToBoxAdapter(child: _ErrorRow(text: t.searching))
+                    else if (r.failed)
                       SliverToBoxAdapter(child: _ErrorRow(text: r.error!))
                     else if (r.items.isEmpty)
                       SliverToBoxAdapter(
@@ -535,12 +543,7 @@ class _HistoryView extends StatelessWidget {
       return _EmptyView(text: emptyText, hint: t.pressEnterToSearch);
     }
     return ListView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        8,
-        20,
-        40,
-      ),
+      padding: EdgeInsets.fromLTRB(20, 8, 20, 40),
       children: [
         Row(
           children: [

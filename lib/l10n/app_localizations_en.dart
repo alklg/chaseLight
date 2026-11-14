@@ -129,6 +129,9 @@ class LEn extends L {
   String get downloadExport => 'Export to file';
 
   @override
+  String get searching => 'Searching…';
+
+  @override
   String get wallpaper => 'Wallpaper';
 
   @override

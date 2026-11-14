@@ -319,6 +319,12 @@ abstract class L {
   /// **'导出到文件'**
   String get downloadExport;
 
+  /// No description provided for @searching.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索中…'**
+  String get searching;
+
   /// No description provided for @wallpaper.
   ///
   /// In zh, this message translates to:
