@@ -936,12 +936,14 @@ class AppStore extends ChangeNotifier {
 
   /// 从书架删除：进度记录和收藏一起删。
   /// 之前只删 watch，收藏的条目还留在列表里，看起来像"删不掉"。
-  Future<void> removeFromShelf(String key) async {
+  Future<void> removeFromShelf(WatchRecord record) async {
+    final key = record.key;
     _watch.removeWhere((w) => w.key == key);
     final removedFavs = _favorites.where((f) => f.key == key).toList();
     _favorites.removeWhere((f) => f.key == key);
     notifyListeners();
     await _saveWatch();
+    unawaited(SyncService.removeProgress(record));
     if (removedFavs.isNotEmpty) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(

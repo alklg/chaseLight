@@ -134,6 +134,19 @@ class SyncService {
     } catch (_) {}
   }
 
+  /// 从书架删掉时，云端的进度也要删，否则下次启动又被合并回来
+  static Future<void> removeProgress(WatchRecord r) async {
+    if (!_ready) return;
+    try {
+      await SupabaseService.client
+          .from('progress')
+          .delete()
+          .eq('user_id', _uid!)
+          .eq('source_id', r.sourceId)
+          .eq('detail_url', r.detailUrl);
+    } catch (_) {}
+  }
+
   static Future<List<WatchRecord>> pullProgress() async {
     if (!_ready) return const [];
     try {
