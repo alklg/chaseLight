@@ -203,6 +203,8 @@ class _AuthGateState extends State<AuthGate> {
       signature: row?['signature'] as String?,
       avatarUrl: row?['avatar'] as String?,
       coverUrl: row?['cover'] as String?,
+      readSeconds: (row?['read_seconds'] as num?)?.toInt(),
+      watchSeconds: (row?['watch_seconds'] as num?)?.toInt(),
       createdAt: DateTime.tryParse(row?['created_at'] as String? ?? ''),
     );
     await store.cacheProfileImages();

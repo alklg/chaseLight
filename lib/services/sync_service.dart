@@ -40,6 +40,17 @@ class SyncService {
   // ---------------- 资料 ----------------
 
   /// 登录后调用：把云端资料拉回来（只取本地还没填的字段，见 store）。
+  /// 阅读/观看总时长，直接存 profiles 两列（换设备以较大值为准）
+  static Future<void> pushStats({required int read, required int watch}) async {
+    if (!_ready) return;
+    try {
+      await SupabaseService.client
+          .from('profiles')
+          .update({'read_seconds': read, 'watch_seconds': watch})
+          .eq('id', _uid!);
+    } catch (_) {}
+  }
+
   static Future<Map<String, dynamic>?> pullProfile() async {
     if (!_ready) return null;
     try {

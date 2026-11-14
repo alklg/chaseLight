@@ -165,6 +165,16 @@ class LEn extends L {
   String get totalWatching => 'Total watching';
 
   @override
+  String get removeFromShelf => 'Remove from shelf?';
+
+  @override
+  String get removeFromShelfHint =>
+      'Reading progress and favorite will both be deleted.';
+
+  @override
+  String get deleteAction => 'Delete';
+
+  @override
   String get wallpaper => 'Wallpaper';
 
   @override

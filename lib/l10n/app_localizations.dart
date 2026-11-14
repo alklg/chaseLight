@@ -379,6 +379,24 @@ abstract class L {
   /// **'总观看'**
   String get totalWatching;
 
+  /// No description provided for @removeFromShelf.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出书架？'**
+  String get removeFromShelf;
+
+  /// No description provided for @removeFromShelfHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'这本书的阅读进度和收藏都会被删除。'**
+  String get removeFromShelfHint;
+
+  /// No description provided for @deleteAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get deleteAction;
+
   /// No description provided for @wallpaper.
   ///
   /// In zh, this message translates to:

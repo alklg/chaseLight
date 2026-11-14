@@ -112,6 +112,8 @@ class AppStore extends ChangeNotifier {
     String? avatarUrl,
     String? coverUrl,
     DateTime? createdAt,
+    int? readSeconds,
+    int? watchSeconds,
   }) async {
     // 换了账号：先把上一个账号留在本机的收藏/进度清掉，再落新身份
     if (_me != null && _me!.id != uid) await clearLocalAccount();
@@ -138,6 +140,15 @@ class AppStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kUsers, jsonEncode(_me!.toJson()));
     if (_signature != null) await prefs.setString(_kSig, _signature!);
+
+    // 云端时长只增不减：取较大值，避免另一台设备把本机覆盖成更小
+    final r = readSeconds ?? 0;
+    final w = watchSeconds ?? 0;
+    if (r > _readSeconds || w > _watchSeconds) {
+      if (r > _readSeconds) _readSeconds = r;
+      if (w > _watchSeconds) _watchSeconds = w;
+      await _persistStats();
+    }
   }
 
   Future<void> _persistMe() async {
@@ -683,6 +694,11 @@ class AppStore extends ChangeNotifier {
     }
     _mediaSeconds[key] = (_mediaSeconds[key] ?? 0) + sec;
     notifyListeners();
+    await _persistStats();
+    unawaited(SyncService.pushStats(read: _readSeconds, watch: _watchSeconds));
+  }
+
+  Future<void> _persistStats() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _kStats,

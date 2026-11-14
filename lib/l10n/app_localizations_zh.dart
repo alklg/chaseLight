@@ -164,6 +164,15 @@ class LZh extends L {
   String get totalWatching => '总观看';
 
   @override
+  String get removeFromShelf => '移出书架？';
+
+  @override
+  String get removeFromShelfHint => '这本书的阅读进度和收藏都会被删除。';
+
+  @override
+  String get deleteAction => '删除';
+
+  @override
   String get wallpaper => '壁纸';
 
   @override
