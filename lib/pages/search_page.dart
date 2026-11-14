@@ -72,7 +72,17 @@ class _SearchPageState extends State<SearchPage> {
       _results = const [];
     });
     unawaited(store.addHistory(widget.kind, k));
-    final results = await _engine.searchAll(sources, k);
+    // 每个源一回来就先显示，不用等最慢的那个
+    final results = await _engine.searchAll(
+      sources,
+      k,
+      onEach: (r) {
+        if (!mounted) return;
+        setState(() {
+          _results = [..._results.where((e) => e.source.id != r.source.id), r];
+        });
+      },
+    );
     if (!mounted) return;
     setState(() {
       _results = results;

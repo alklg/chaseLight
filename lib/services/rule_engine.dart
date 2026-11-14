@@ -35,7 +35,7 @@ class SourceRuleEngine {
               ...source.headers,
             },
           )
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 12));
     } on TimeoutException {
       throw SourceException('请求超时：${url.host}', code: SrcErr.timeout);
     } catch (e) {
@@ -108,27 +108,27 @@ class SourceRuleEngine {
 
   Future<List<SourceSearchResult>> searchAll(
     List<MediaSource> sources,
-    String keyword,
-  ) async {
+    String keyword, {
+    void Function(SourceSearchResult)? onEach,
+  }) async {
     final active = sources.where((s) => s.enabled).toList();
     if (active.isEmpty) return const [];
     return Future.wait(
       active.map((s) async {
         final sw = Stopwatch()..start();
+        late final SourceSearchResult r;
         try {
           final items = await search(s, keyword);
-          return SourceSearchResult(
-            source: s,
-            items: items,
-            elapsed: sw.elapsed,
-          );
+          r = SourceSearchResult(source: s, items: items, elapsed: sw.elapsed);
         } catch (e) {
-          return SourceSearchResult(
+          r = SourceSearchResult(
             source: s,
             error: _friendly(e),
             elapsed: sw.elapsed,
           );
         }
+        onEach?.call(r);
+        return r;
       }),
     );
   }
