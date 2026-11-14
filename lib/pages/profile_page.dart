@@ -421,7 +421,6 @@ class _BigAvatar extends StatelessWidget {
         height: 92,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: AppColors.surface, width: 3),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.16),

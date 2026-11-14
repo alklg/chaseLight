@@ -47,17 +47,7 @@ class UserAvatar extends StatelessWidget {
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null || bytes.isEmpty) return fallback;
-        return Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: AppColors.surface.withValues(alpha: 0.9),
-              width: 1.2,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
+        return ClipOval(
           child: Image.memory(
             bytes,
             width: size,
