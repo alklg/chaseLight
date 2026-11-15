@@ -602,8 +602,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 s.enabled && s.kind == SourceKind.video && s.id != _source.id,
           ),
           onSwitchSource: _openSourceSwitch,
-          onTap: () {
-            if (_landscape) setState(() => _barVisible = !_barVisible);
+          onControlsChanged: (visible) {
+            if (_landscape && _barVisible != visible) {
+              setState(() => _barVisible = visible);
+            }
           },
         );
       case _Phase.starting:
@@ -670,7 +672,7 @@ class _VideoView extends StatefulWidget {
     required this.onToggleFullscreen,
     required this.canSwitchSource,
     required this.onSwitchSource,
-    this.onTap,
+    this.onControlsChanged,
   });
 
   final VideoPlayerController controller;
@@ -678,7 +680,9 @@ class _VideoView extends StatefulWidget {
   final VoidCallback onToggleFullscreen;
   final bool canSwitchSource;
   final VoidCallback onSwitchSource;
-  final VoidCallback? onTap;
+
+  /// 控件显隐变化时通知外层，让标题栏跟着一起出现/收起
+  final ValueChanged<bool>? onControlsChanged;
 
   @override
   State<_VideoView> createState() => _VideoViewState();
@@ -701,15 +705,29 @@ class _VideoViewState extends State<_VideoView> {
   }
 
   void _toggleControls() {
-    setState(() => _controlsVisible = !_controlsVisible);
+    final next = !_controlsVisible;
+    setState(() => _controlsVisible = next);
+    widget.onControlsChanged?.call(next);
     _scheduleHide();
+  }
+
+  @override
+  void didUpdateWidget(covariant _VideoView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 刚进全屏：控件先收起，点一下才和标题一起出来
+    if (widget.isFullscreen && !oldWidget.isFullscreen) {
+      setState(() => _controlsVisible = false);
+      widget.onControlsChanged?.call(false);
+    }
   }
 
   void _scheduleHide() {
     _hideTimer?.cancel();
     if (!_controlsVisible) return;
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _controlsVisible = false);
+      if (!mounted) return;
+      setState(() => _controlsVisible = false);
+      widget.onControlsChanged?.call(false);
     });
   }
 
