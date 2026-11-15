@@ -2130,6 +2130,36 @@ abstract class L {
   /// In zh, this message translates to:
   /// **'注销失败，请稍后再试'**
   String get deleteAccountFailed;
+
+  /// No description provided for @switchSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'换源'**
+  String get switchSource;
+
+  /// No description provided for @switchSearching.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在其它源里找…'**
+  String get switchSearching;
+
+  /// No description provided for @switchEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'其它源里没找到同名资源'**
+  String get switchEmpty;
+
+  /// No description provided for @switchFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'换源失败，再试一个'**
+  String get switchFailed;
+
+  /// No description provided for @switchDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已换到 {name}'**
+  String switchDone(Object name);
 }
 
 class _LDelegate extends LocalizationsDelegate<L> {

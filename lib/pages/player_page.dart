@@ -13,6 +13,7 @@ import '../services/rule_engine.dart';
 import '../services/store.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
+import '../widgets/glass.dart';
 
 /// 注入到网页里的嗅探脚本：挂钩 fetch / XHR / media.src，抓到 m3u8、mp4 就回传。
 const kSniffScript = r'''
@@ -91,6 +92,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final _sniffed = <String>{};
   late final AppStore _store;
 
+  /// 换源会替换这三个，所以不能直接用 widget 上的不可变字段
+  late MediaSource _source = widget.source;
+  late DramaDetail _detail = widget.detail;
+  late Episode _episode = widget.episode;
+
   WebViewController? _web;
   VideoPlayerController? _video;
   _Phase _phase = _Phase.sniffing;
@@ -102,6 +108,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _landscape = false;
   DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
 
+  // 全屏时标题栏默认收起，点一下才出来
+  bool _barVisible = true;
+  double _brightness = 1;
+  double _volume = 1;
+  String? _hud;
+  Timer? _hudTimer;
+  double? _dragStartY;
+  double _dragStartValue = 1;
+
   /// 强制横屏 / 回到竖屏。
   /// 只把横屏「允许」掉是不够的：手机开着竖排锁定时系统不会自己转。
   /// 另外 iOS 16+ 上如果一次就请求「左右横屏都允许」，而手机正竖着拿，
@@ -109,7 +124,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// 转过去之后再放开另一个，这样翻转手机也能跟着翻。
   Future<void> _toggleFullscreen() async {
     if (!_landscape) {
-      setState(() => _landscape = true);
+      setState(() {
+        _landscape = true;
+        _barVisible = false; // 全屏不展示标题，点击才出
+      });
       await SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.landscapeLeft,
       ]);
@@ -121,12 +139,112 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         DeviceOrientation.landscapeRight,
       ]);
     } else {
-      setState(() => _landscape = false);
+      setState(() {
+        _landscape = false;
+        _barVisible = true;
+      });
       await SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.portraitUp,
       ]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
+  }
+
+  /// 换源：用当前片名去其它启用的视频源里搜，选中后按集号对齐到同一集
+  Future<void> _openSourceSwitch() async {
+    final candidates = _store.sources
+        .where(
+          (s) => s.enabled && s.kind == SourceKind.video && s.id != _source.id,
+        )
+        .toList();
+    if (candidates.isEmpty) return;
+    final picked =
+        await showModalBottomSheet<({MediaSource source, String url})>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          barrierColor: Colors.black.withValues(alpha: 0.35),
+          builder: (_) => GlassSheet(
+            child: _SourceSwitchSheet(
+              engine: _engine,
+              sources: candidates,
+              title: _detail.title,
+            ),
+          ),
+        );
+    if (picked == null || !mounted) return;
+    await _applySwitch(picked.source, picked.url);
+  }
+
+  Future<void> _applySwitch(MediaSource target, String detailUrl) async {
+    final t = L.of(context)!;
+    // 换之前先把进度和时长落在旧源上
+    _saveProgress(force: true);
+    _flushSpent();
+    late final DramaDetail next;
+    try {
+      next = await _engine.detail(
+        target,
+        detailUrl,
+        fallbackTitle: _detail.title,
+        fallbackCover: _detail.cover,
+      );
+    } catch (_) {
+      if (mounted) _toast(t.switchFailed);
+      return;
+    }
+    if (!mounted) return;
+    if (next.episodes.isEmpty) {
+      _toast(t.switchFailed);
+      return;
+    }
+    final ep = _alignEpisode(next, _episode, _detail.episodes);
+    final old = _video;
+    _video = null;
+    old?.removeListener(_onVideoTick);
+    await old?.dispose();
+    if (!mounted) return;
+    setState(() {
+      _source = target;
+      _detail = next;
+      _episode = ep;
+      _web = null;
+      _sniffed.clear();
+      _injected = false;
+      _starting = false;
+      _recordRestored = false;
+      _currentUrl = ep.url;
+      _error = null;
+      _phase = _Phase.starting;
+    });
+    _toast(t.switchDone(target.name));
+    unawaited(_boot());
+  }
+
+  /// 换源后对齐集数：先按集名完全相同，再按集名里的序号，最后按原位置
+  Episode _alignEpisode(DramaDetail next, Episode old, List<Episode> oldList) {
+    final eps = next.episodes;
+    final exact = eps.indexWhere((e) => e.name.trim() == old.name.trim());
+    if (exact >= 0) return eps[exact];
+    final no = _episodeNumber(old.name);
+    if (no != null) {
+      final byNo = eps.indexWhere((e) => _episodeNumber(e.name) == no);
+      if (byNo >= 0) return eps[byNo];
+    }
+    final pos = oldList.indexWhere((e) => e.url == old.url);
+    if (pos >= 0 && pos < eps.length) return eps[pos];
+    return eps.first;
+  }
+
+  static int? _episodeNumber(String name) {
+    final m = RegExp(r'\d+').firstMatch(name);
+    return m == null ? null : int.tryParse(m.group(0)!);
+  }
+
+  void _toast(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+    );
   }
 
   @override
@@ -135,7 +253,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _store = context.read<AppStore>();
     WidgetsBinding.instance.addObserver(this);
     _spent.start();
-    _currentUrl = widget.episode.url;
+    _currentUrl = _episode.url;
     // 竖屏进页面，横竖屏只由控制条上的全屏按钮决定，不跟手机姿势走
     SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     _boot();
@@ -158,15 +276,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (d.inSeconds < 5) return;
     _store.addSpent(
       SourceKind.video,
-      widget.source.id,
-      widget.detail.pageUrl,
-      widget.detail.title,
+      _source.id,
+      _detail.pageUrl,
+      _detail.title,
       d,
     );
   }
 
   @override
   void dispose() {
+    _hudTimer?.cancel();
     _flushSpent();
     WidgetsBinding.instance.removeObserver(this);
     _saveProgress(force: true);
@@ -180,15 +299,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> _boot() async {
     // 采集接口给的常常就是 m3u8 直链，不用再开 WebView 嗅探
-    if (!widget.webOnly && _isVideoFile(widget.episode.url)) {
-      if (await _startVideo(widget.episode.url)) return;
+    if (!widget.webOnly && _isVideoFile(_episode.url)) {
+      if (await _startVideo(_episode.url)) return;
     }
-    if (!widget.webOnly && widget.source.play.isDirect) {
+    if (!widget.webOnly && _source.play.isDirect) {
       try {
-        final url = await _engine.directPlayUrl(
-          widget.source,
-          widget.episode.url,
-        );
+        final url = await _engine.directPlayUrl(_source, _episode.url);
         if (url != null && await _startVideo(url)) return;
       } catch (_) {
         // 抓直链失败就退回网页嗅探
@@ -231,10 +347,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           },
         ),
       )
-      ..loadRequest(
-        Uri.parse(widget.episode.url),
-        headers: widget.source.headers,
-      );
+      ..loadRequest(Uri.parse(_episode.url), headers: _source.headers);
 
     setState(() {
       _web = controller;
@@ -253,7 +366,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   /// 网页嗅探不出来时的逃生口：交给系统浏览器
   Future<void> _openExternal() async {
-    final uri = Uri.tryParse(widget.episode.url);
+    final uri = Uri.tryParse(_episode.url);
     if (uri == null) return;
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
@@ -286,8 +399,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       Uri.parse(url),
       httpHeaders: {
         'User-Agent': kDefaultUserAgent,
-        'Referer': widget.episode.url,
-        ...widget.source.headers,
+        'Referer': _episode.url,
+        ..._source.headers,
       },
     );
 
@@ -323,8 +436,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _restoreProgress() {
     if (_recordRestored) return;
     _recordRestored = true;
-    final record = _store.findWatch(widget.source.id, widget.detail.pageUrl);
-    if (record != null && record.episodeName == widget.episode.name) {
+    final record = _store.findWatch(_source.id, _detail.pageUrl);
+    if (record != null && record.episodeName == _episode.name) {
       final pos = record.position;
       if (pos.inSeconds > 5) _video?.seekTo(pos);
     }
@@ -343,19 +456,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final v = _video?.value;
     if (v == null || !v.isInitialized) return;
     if (!force && v.position.inSeconds < 3) return;
-    final prev = _store.findWatch(widget.source.id, widget.detail.pageUrl);
+    final prev = _store.findWatch(_source.id, _detail.pageUrl);
     _store.upsertWatch(
       WatchRecord(
-        sourceId: widget.source.id,
-        sourceName: widget.source.name,
-        title: widget.detail.title,
-        detailUrl: widget.detail.pageUrl,
-        cover: prev?.cover ?? widget.detail.cover,
-        episodeName: widget.episode.name,
-        episodeUrl: widget.episode.url,
+        sourceId: _source.id,
+        sourceName: _source.name,
+        title: _detail.title,
+        detailUrl: _detail.pageUrl,
+        cover: prev?.cover ?? _detail.cover,
+        episodeName: _episode.name,
+        episodeUrl: _episode.url,
         position: v.position,
         duration: v.duration,
-        totalEpisodes: widget.detail.episodes.length,
+        totalEpisodes: _detail.episodes.length,
         updatedAt: DateTime.now(),
       ),
     );
@@ -374,8 +487,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             left: 0,
             right: 0,
             child: _TopBar(
-              title: widget.detail.title,
-              episode: widget.episode.name,
+              title: _detail.title,
+              episode: _episode.name,
               onBack: () => Navigator.maybePop(context),
             ),
           ),
@@ -399,6 +512,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           controller: _video!,
           isFullscreen: _landscape,
           onToggleFullscreen: _toggleFullscreen,
+          canSwitchSource: _store.sources.any(
+            (s) =>
+                s.enabled && s.kind == SourceKind.video && s.id != _source.id,
+          ),
+          onSwitchSource: _openSourceSwitch,
+          onTap: () {
+            if (_landscape) setState(() => _barVisible = !_barVisible);
+          },
         );
       case _Phase.starting:
         return Center(
@@ -462,11 +583,17 @@ class _VideoView extends StatefulWidget {
     required this.controller,
     required this.isFullscreen,
     required this.onToggleFullscreen,
+    required this.canSwitchSource,
+    required this.onSwitchSource,
+    this.onTap,
   });
 
   final VideoPlayerController controller;
   final bool isFullscreen;
   final VoidCallback onToggleFullscreen;
+  final bool canSwitchSource;
+  final VoidCallback onSwitchSource;
+  final VoidCallback? onTap;
 
   @override
   State<_VideoView> createState() => _VideoViewState();
@@ -567,6 +694,8 @@ class _VideoViewState extends State<_VideoView> {
                         controller: widget.controller,
                         isFullscreen: widget.isFullscreen,
                         onToggleFullscreen: widget.onToggleFullscreen,
+                        canSwitchSource: widget.canSwitchSource,
+                        onSwitchSource: widget.onSwitchSource,
                       ),
                     ),
                   ),
@@ -585,11 +714,15 @@ class _Controls extends StatelessWidget {
     required this.controller,
     required this.isFullscreen,
     required this.onToggleFullscreen,
+    required this.canSwitchSource,
+    required this.onSwitchSource,
   });
 
   final VideoPlayerController controller;
   final bool isFullscreen;
   final VoidCallback onToggleFullscreen;
+  final bool canSwitchSource;
+  final VoidCallback onSwitchSource;
 
   @override
   Widget build(BuildContext context) {
@@ -627,6 +760,19 @@ class _Controls extends StatelessWidget {
                 style: const TextStyle(fontSize: 11.5, color: Colors.white38),
               ),
               const Spacer(),
+              if (canSwitchSource)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onSwitchSource,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    child: Icon(
+                      Icons.swap_horiz_rounded,
+                      size: 20,
+                      color: Colors.white70,
+                    ),
+                  ),
+                ),
               _MuteButton(controller: controller),
               Text(
                 '${controller.value.playbackSpeed.toStringAsFixed(1)}x',
@@ -887,4 +1033,228 @@ class _FailedView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 换源面板：边搜边列，按片名相似度筛，点一条交给播放页去换
+class _SourceSwitchSheet extends StatefulWidget {
+  const _SourceSwitchSheet({
+    required this.engine,
+    required this.sources,
+    required this.title,
+  });
+
+  final SourceRuleEngine engine;
+  final List<MediaSource> sources;
+  final String title;
+
+  @override
+  State<_SourceSwitchSheet> createState() => _SourceSwitchSheetState();
+}
+
+class _SourceSwitchSheetState extends State<_SourceSwitchSheet> {
+  final _hits = <({MediaSource source, SearchResult item, double score})>[];
+  var _done = 0;
+  var _finished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  Future<void> _run() async {
+    await widget.engine.searchAll(widget.sources, widget.title, onEach: (r) {
+      if (!mounted) return;
+      setState(() {
+        _done++;
+        for (final it in r.items) {
+          final score = titleScore(widget.title, it.title);
+          if (score >= 0.6) {
+            _hits.add((source: r.source, item: it, score: score));
+          }
+        }
+        _hits.sort((a, b) => b.score.compareTo(a.score));
+      });
+    });
+    if (mounted) setState(() => _finished = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = L.of(context)!;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 14),
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.divider,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 8, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t.switchSource,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  color: AppColors.textTertiary,
+                ),
+              ],
+            ),
+          ),
+          if (_hits.isEmpty)
+            _empty(t)
+          else
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(bottom: 8),
+                itemCount: _hits.length,
+                itemBuilder: (_, i) => _row(_hits[i]),
+              ),
+            ),
+          const SizedBox(height: 10),
+        ],
+      ),
+    );
+  }
+
+  Widget _empty(L t) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 26, 20, 34),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (!_finished) ...[
+            SizedBox(
+              width: 15,
+              height: 15,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.8,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '${t.switchSearching} $_done/${widget.sources.length}',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textTertiary,
+              ),
+            ),
+          ] else
+            Text(
+              t.switchEmpty,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textTertiary,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(({MediaSource source, SearchResult item, double score}) hit) {
+    final sub = [
+      hit.source.name,
+      if ((hit.item.remark ?? '').trim().isNotEmpty) hit.item.remark!.trim(),
+    ].join(' · ');
+    return InkWell(
+      onTap: () => Navigator.pop(context, (
+        source: hit.source,
+        url: hit.item.url,
+      )),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 14, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    hit.item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      height: 1.3,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    sub,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: AppColors.textTertiary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 片名相似度 0~1：去掉标点空格后比较，包含关系给高分，其余按最长公共子序列比例
+double titleScore(String a, String b) {
+  final x = _normTitle(a);
+  final y = _normTitle(b);
+  if (x.isEmpty || y.isEmpty) return 0;
+  if (x == y) return 1;
+  final short = x.length < y.length ? x.length : y.length;
+  final long = x.length < y.length ? y.length : x.length;
+  if (x.contains(y) || y.contains(x)) {
+    return 0.6 + 0.3 * short / long;
+  }
+  return _lcs(x, y) / long;
+}
+
+String _normTitle(String s) =>
+    s.replaceAll(RegExp(r'[\s\p{P}\p{S}]', unicode: true), '').toLowerCase();
+
+int _lcs(String a, String b) {
+  final prev = List<int>.filled(b.length + 1, 0);
+  for (var i = 1; i <= a.length; i++) {
+    var diag = 0;
+    for (var j = 1; j <= b.length; j++) {
+      final tmp = prev[j];
+      prev[j] = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1)
+          ? diag + 1
+          : (prev[j] > prev[j - 1] ? prev[j] : prev[j - 1]);
+      diag = tmp;
+    }
+  }
+  return prev[b.length];
 }

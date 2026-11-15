@@ -337,5 +337,10 @@
   "deleteAccount": "Delete account",
   "deleteAccountQ": "Delete your account?",
   "deleteAccountBody": "Your account, favorites and progress will be permanently deleted.",
-  "deleteAccountFailed": "Couldn't delete the account — try again later"
+  "deleteAccountFailed": "Couldn't delete the account — try again later",
+  "switchSource": "Switch source",
+  "switchSearching": "Searching other sources…",
+  "switchEmpty": "No matching title on other sources",
+  "switchFailed": "Couldn't switch source — try another",
+  "switchDone": "Switched to {name}"
 }

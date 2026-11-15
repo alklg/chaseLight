@@ -337,5 +337,10 @@
   "deleteAccount": "注销账号",
   "deleteAccountQ": "确定注销账号？",
   "deleteAccountBody": "账号、收藏和进度会被永久删除，不能恢复。",
-  "deleteAccountFailed": "注销失败，请稍后再试"
+  "deleteAccountFailed": "注销失败，请稍后再试",
+  "switchSource": "换源",
+  "switchSearching": "正在其它源里找…",
+  "switchEmpty": "其它源里没找到同名资源",
+  "switchFailed": "换源失败，再试一个",
+  "switchDone": "已换到 {name}"
 }

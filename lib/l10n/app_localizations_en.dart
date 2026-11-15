@@ -1239,4 +1239,21 @@ class LEn extends L {
   @override
   String get deleteAccountFailed =>
       'Couldn\'t delete the account — try again later';
+
+  @override
+  String get switchSource => 'Switch source';
+
+  @override
+  String get switchSearching => 'Searching other sources…';
+
+  @override
+  String get switchEmpty => 'No matching title on other sources';
+
+  @override
+  String get switchFailed => 'Couldn\'t switch source — try another';
+
+  @override
+  String switchDone(Object name) {
+    return 'Switched to $name';
+  }
 }

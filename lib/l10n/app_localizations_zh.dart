@@ -1115,4 +1115,21 @@ class LZh extends L {
 
   @override
   String get deleteAccountFailed => '注销失败，请稍后再试';
+
+  @override
+  String get switchSource => '换源';
+
+  @override
+  String get switchSearching => '正在其它源里找…';
+
+  @override
+  String get switchEmpty => '其它源里没找到同名资源';
+
+  @override
+  String get switchFailed => '换源失败，再试一个';
+
+  @override
+  String switchDone(Object name) {
+    return '已换到 $name';
+  }
 }
