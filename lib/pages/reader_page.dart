@@ -135,14 +135,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       return;
     }
     setState(() {
-      _loading = true;
       _noChapterList = false;
       _error = null;
-      _content = null;
     });
     final chapter = _chapters[_index];
 
-    // 先看本地缓存，命中就不发请求（断网也能读）
+    // 先看本地缓存，命中就直接出，不闪 loading
     final cached = await NovelCache.read(
       widget.source.id,
       widget.book.pageUrl,
@@ -159,6 +157,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       unawaited(_prefetchAround(_index));
       return;
     }
+    setState(() {
+      _loading = true;
+      _content = null;
+    });
 
     try {
       final c = await _engine.chapter(

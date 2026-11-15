@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../models/drama.dart';
 import '../models/media_source.dart';
 import '../services/rule_engine.dart';
+import '../services/detail_cache.dart';
 import '../services/downloads.dart';
 import '../services/store.dart';
 import '../l10n/app_localizations.dart';
@@ -81,9 +83,22 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _load() async {
     setState(() {
-      _loading = true;
       _error = null;
+      // 已有缓存时先不转圈，直接出内容
+      _loading = _detail == null;
     });
+
+    // 先上缓存：第二次打开立刻有目录，再后台刷新
+    if (_detail == null) {
+      final cached = await DetailCache.read(widget.source, widget.pageUrl);
+      if (cached != null && mounted) {
+        setState(() {
+          _detail = cached;
+          _loading = false;
+        });
+      }
+    }
+
     try {
       final d = await _engine.detail(
         widget.source,
@@ -91,6 +106,7 @@ class _DetailPageState extends State<DetailPage> {
         fallbackTitle: widget.fallbackTitle,
         fallbackCover: widget.fallbackCover,
       );
+      unawaited(DetailCache.write(d));
       if (!mounted) return;
       setState(() {
         _detail = d;
@@ -98,6 +114,11 @@ class _DetailPageState extends State<DetailPage> {
       });
     } catch (e) {
       if (!mounted) return;
+      // 有缓存就别把整页变成报错，静默用旧目录
+      if (_detail != null) {
+        setState(() => _loading = false);
+        return;
+      }
       setState(() {
         _error = srcErrText(e, L.of(context)!);
         _loading = false;
