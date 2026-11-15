@@ -474,24 +474,109 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
+  void _showHud(String text) {
+    setState(() => _hud = text);
+    _hudTimer?.cancel();
+    _hudTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _hud = null);
+    });
+  }
+
+  void _onVerticalStart(DragStartDetails d, double width) {
+    _dragStartY = d.localPosition.dy;
+    _dragStartValue = d.localPosition.dx < width / 2 ? _brightness : _volume;
+  }
+
+  void _onVerticalUpdate(DragUpdateDetails d, double width) {
+    final start = _dragStartY;
+    if (start == null) return;
+    final dy =
+        (start - d.localPosition.dy) /
+        (MediaQuery.sizeOf(context).height * 0.5);
+    final v = (_dragStartValue + dy).clamp(0.0, 1.0);
+    final left = d.localPosition.dx < width / 2;
+    setState(() {
+      if (left) {
+        _brightness = v;
+      } else {
+        _volume = v;
+        _video?.setVolume(v);
+      }
+    });
+    _showHud(left ? '亮度 ${(v * 100).round()}%' : '音量 ${(v * 100).round()}%');
+  }
+
+  void _holdSpeed(bool on) {
+    final v = _video;
+    if (v == null) return;
+    v.setPlaybackSpeed(on ? 1.5 : 1.0);
+    if (on) _showHud('1.5× 倍速');
+  }
+
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          Positioned.fill(child: _body()),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: _TopBar(
-              title: _detail.title,
-              episode: _episode.name,
-              onBack: () => Navigator.maybePop(context),
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onVerticalDragStart: (d) => _onVerticalStart(d, width),
+              onVerticalDragUpdate: (d) => _onVerticalUpdate(d, width),
+              onLongPressStart: (_) => _holdSpeed(true),
+              onLongPressEnd: (_) => _holdSpeed(false),
+              child: _body(),
             ),
           ),
+          // 黑色蒙版模拟亮度，避免再申请系统亮度权限
+          if (_brightness < 1)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black.withValues(
+                    alpha: (1 - _brightness) * 0.72,
+                  ),
+                ),
+              ),
+            ),
+          if (_barVisible)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _TopBar(
+                title: _detail.title,
+                episode: _episode.name,
+                onBack: () => Navigator.maybePop(context),
+              ),
+            ),
+          if (_hud != null)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 64,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      _hud!,
+                      style: const TextStyle(fontSize: 12, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (_phase == _Phase.sniffing)
             Positioned(
               left: 0,
@@ -1063,19 +1148,23 @@ class _SourceSwitchSheetState extends State<_SourceSwitchSheet> {
   }
 
   Future<void> _run() async {
-    await widget.engine.searchAll(widget.sources, widget.title, onEach: (r) {
-      if (!mounted) return;
-      setState(() {
-        _done++;
-        for (final it in r.items) {
-          final score = titleScore(widget.title, it.title);
-          if (score >= 0.6) {
-            _hits.add((source: r.source, item: it, score: score));
+    await widget.engine.searchAll(
+      widget.sources,
+      widget.title,
+      onEach: (r) {
+        if (!mounted) return;
+        setState(() {
+          _done++;
+          for (final it in r.items) {
+            final score = titleScore(widget.title, it.title);
+            if (score >= 0.6) {
+              _hits.add((source: r.source, item: it, score: score));
+            }
           }
-        }
-        _hits.sort((a, b) => b.score.compareTo(a.score));
-      });
-    });
+          _hits.sort((a, b) => b.score.compareTo(a.score));
+        });
+      },
+    );
     if (mounted) setState(() => _finished = true);
   }
 
@@ -1156,18 +1245,12 @@ class _SourceSwitchSheetState extends State<_SourceSwitchSheet> {
             const SizedBox(width: 10),
             Text(
               '${t.switchSearching} $_done/${widget.sources.length}',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: AppColors.textTertiary,
-              ),
+              style: TextStyle(fontSize: 12.5, color: AppColors.textTertiary),
             ),
           ] else
             Text(
               t.switchEmpty,
-              style: TextStyle(
-                fontSize: 12.5,
-                color: AppColors.textTertiary,
-              ),
+              style: TextStyle(fontSize: 12.5, color: AppColors.textTertiary),
             ),
         ],
       ),
@@ -1180,10 +1263,8 @@ class _SourceSwitchSheetState extends State<_SourceSwitchSheet> {
       if ((hit.item.remark ?? '').trim().isNotEmpty) hit.item.remark!.trim(),
     ].join(' · ');
     return InkWell(
-      onTap: () => Navigator.pop(context, (
-        source: hit.source,
-        url: hit.item.url,
-      )),
+      onTap: () =>
+          Navigator.pop(context, (source: hit.source, url: hit.item.url)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 10, 14, 10),
         child: Row(
