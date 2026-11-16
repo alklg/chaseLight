@@ -66,6 +66,7 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
       search: known.search,
       detail: known.detail,
       chapter: known.chapter,
+      headers: known.headers,
     );
   }
   final pageSel = sel(cl['chapterListUrl']);
@@ -137,6 +138,7 @@ MediaSource? mapForeignSource(Map<String, dynamic> j) {
   SearchRule search,
   DetailRule detail,
   ChapterRule chapter,
+  Map<String, String> headers,
 })?
 _knownRules(String host) {
   if (host.contains('dajiadu')) {
@@ -161,6 +163,7 @@ _knownRules(String host) {
         // 站内把「下一页」也叫下一章，引擎按同章分页自动拼
         next: ExtractRule('#next1', 'href'),
       ),
+      headers: const {},
     );
   }
   if (host.contains('shukuge')) {
@@ -186,6 +189,7 @@ _knownRules(String host) {
         // 外层 #content 里混了上一章/下一章导航，内层才是正文
         content: '#content > #content',
       ),
+      headers: const {},
     );
   }
   return null;
@@ -221,5 +225,6 @@ MediaSource? applyKnownFix(MediaSource src) {
     search: fix.search,
     detail: fix.detail,
     chapter: fix.chapter,
+    headers: {...src.headers, ...fix.headers},
   );
 }
