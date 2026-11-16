@@ -145,11 +145,16 @@ class DownloadsPage extends StatelessWidget {
       case DlStatus.queued:
         return t.dlQueued;
       case DlStatus.running:
+        if (task.mediaUrl != null) {
+          return task.total > 0
+              ? '${t.downloads} ${(task.progress * 100).round()}%'
+              : t.dlPreparing;
+        }
         return task.total > 0
             ? t.dlRunning(task.done, task.total)
             : t.dlPreparing;
       case DlStatus.done:
-        return t.dlDone(task.done);
+        return task.mediaUrl != null ? t.dlDone(1) : t.dlDone(task.done);
       case DlStatus.failed:
         return '${t.dlFailed}${task.error == null ? '' : '：${task.error}'}';
     }

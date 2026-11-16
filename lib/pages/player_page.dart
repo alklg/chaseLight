@@ -9,11 +9,13 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../models/drama.dart';
 import '../models/media_source.dart';
+import '../services/downloads.dart';
 import '../services/rule_engine.dart';
 import '../services/store.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass.dart';
+import 'downloads_page.dart';
 
 /// 注入到网页里的嗅探脚本：挂钩 fetch / XHR / media.src，抓到 m3u8、mp4 就回传。
 const kSniffScript = r'''
@@ -474,6 +476,33 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _downloadEpisode() async {
+    final t = L.of(context)!;
+    final url = _currentUrl;
+    if (url.isEmpty) return;
+    await DownloadManager.instance.enqueueVideo(
+      source: _source,
+      title: _detail.title,
+      episode: _episode.name,
+      mediaUrl: url,
+      pageUrl: _detail.pageUrl,
+      cover: _detail.cover,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(t.downloadQueued),
+        action: SnackBarAction(
+          label: t.downloads,
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const DownloadsPage()),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showHud(String text) {
     setState(() => _hud = text);
     _hudTimer?.cancel();
@@ -551,6 +580,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 title: _detail.title,
                 episode: _episode.name,
                 onBack: () => Navigator.maybePop(context),
+                onDownload: _phase == _Phase.playing && _currentUrl.isNotEmpty
+                    ? _downloadEpisode
+                    : null,
               ),
             ),
           if (_hud != null)
@@ -951,11 +983,13 @@ class _TopBar extends StatelessWidget {
     required this.title,
     required this.episode,
     required this.onBack,
+    this.onDownload,
   });
 
   final String title;
   final String episode;
   final VoidCallback onBack;
+  final VoidCallback? onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -1009,6 +1043,16 @@ class _TopBar extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onDownload != null)
+                IconButton(
+                  onPressed: onDownload,
+                  icon: const Icon(
+                    Icons.download_rounded,
+                    size: 20,
+                    color: Colors.white,
+                  ),
+                ),
+              const SizedBox(width: 4),
             ],
           ),
         ),

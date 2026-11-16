@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,6 +28,8 @@ class DownloadTask {
     this.error,
     this.path,
     this.attempts = 0,
+    this.mediaUrl,
+    this.episode,
   });
 
   final String key;
@@ -41,6 +44,10 @@ class DownloadTask {
   final String? path;
   final int attempts;
 
+  /// 视频任务：直链（mp4）或 m3u8 地址
+  final String? mediaUrl;
+  final String? episode;
+
   double get progress => total <= 0 ? 0 : (done / total).clamp(0, 1);
 
   DownloadTask copyWith({
@@ -50,6 +57,8 @@ class DownloadTask {
     String? error,
     String? path,
     int? attempts,
+    String? mediaUrl,
+    String? episode,
   }) => DownloadTask(
     key: key,
     sourceId: sourceId,
@@ -62,6 +71,8 @@ class DownloadTask {
     error: error ?? this.error,
     path: path ?? this.path,
     attempts: attempts ?? this.attempts,
+    mediaUrl: mediaUrl ?? this.mediaUrl,
+    episode: episode ?? this.episode,
   );
 
   Map<String, dynamic> toJson() => {
@@ -76,6 +87,8 @@ class DownloadTask {
     if (error != null) 'error': error,
     if (path != null) 'path': path,
     'attempts': attempts,
+    if (mediaUrl != null) 'mediaUrl': mediaUrl,
+    if (episode != null) 'episode': episode,
   };
 
   factory DownloadTask.fromJson(Map<String, dynamic> j) => DownloadTask(
@@ -93,6 +106,8 @@ class DownloadTask {
     error: j['error'] as String?,
     path: j['path'] as String?,
     attempts: (j['attempts'] as num?)?.toInt() ?? 0,
+    mediaUrl: j['mediaUrl'] as String?,
+    episode: j['episode'] as String?,
   );
 }
 
@@ -187,6 +202,33 @@ class DownloadManager extends ChangeNotifier {
     return task;
   }
 
+  Future<DownloadTask> enqueueVideo({
+    required MediaSource source,
+    required String title,
+    required String episode,
+    required String mediaUrl,
+    required String pageUrl,
+    String? cover,
+  }) async {
+    final key = '${source.id}|$pageUrl|$episode';
+    final exist = byKey(key);
+    if (exist != null) return exist;
+    final task = DownloadTask(
+      key: key,
+      sourceId: source.id,
+      title: title,
+      pageUrl: pageUrl,
+      cover: cover,
+      mediaUrl: mediaUrl,
+      episode: episode,
+    );
+    _tasks.insert(0, task);
+    await _save();
+    notifyListeners();
+    unawaited(_pump());
+    return task;
+  }
+
   Future<void> retry(String key) async {
     final i = _tasks.indexWhere((t) => t.key == key);
     if (i < 0) return;
@@ -264,6 +306,11 @@ class DownloadManager extends ChangeNotifier {
     }
     if (source == null) throw StateError('源已删除');
 
+    if (task.mediaUrl != null) {
+      await _runVideo(key, source, task);
+      return;
+    }
+
     final engine = _engine ??= SourceRuleEngine();
     final detail = await engine.detail(
       source,
@@ -320,6 +367,120 @@ class DownloadManager extends ChangeNotifier {
     await sink.close();
     _patch(key, status: DlStatus.done, done: done, path: file.path);
     await _save();
+  }
+
+  /// 视频：mp4 直链直接流式落盘；m3u8 下全部分片按顺序拼成 .ts
+  Future<void> _runVideo(
+    String key,
+    MediaSource source,
+    DownloadTask task,
+  ) async {
+    final url = task.mediaUrl!;
+    final client = http.Client();
+    final headers = {
+      'User-Agent': kDefaultUserAgent,
+      'Referer': task.pageUrl,
+      ...source.headers,
+    };
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final outDir = Directory('${dir.path}/downloads');
+      if (!await outDir.exists()) await outDir.create(recursive: true);
+
+      // m3u8：先拿到分片列表
+      String? playlist;
+      if (url.toLowerCase().contains('.m3u8')) {
+        final r = await client.get(Uri.parse(url), headers: headers);
+        if (r.statusCode >= 400) {
+          throw StateError('HTTP ${r.statusCode}');
+        }
+        playlist = r.body;
+      }
+
+      if (playlist != null && playlist.contains('#EXTM3U')) {
+        // 主播放列表：取第一条码流
+        var mediaPlaylistUrl = url;
+        if (playlist!.contains('#EXT-X-STREAM-INF')) {
+          final lines = playlist.split('\n');
+          for (var i = 0; i < lines.length; i++) {
+            if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+              for (var j = i + 1; j < lines.length; j++) {
+                final l = lines[j].trim();
+                if (l.isEmpty || l.startsWith('#')) continue;
+                mediaPlaylistUrl = Uri.parse(url).resolve(l).toString();
+                break;
+              }
+              break;
+            }
+          }
+          final r2 = await client.get(
+            Uri.parse(mediaPlaylistUrl),
+            headers: headers,
+          );
+          playlist = r2.body;
+        }
+
+        final base = Uri.parse(mediaPlaylistUrl);
+        final segs = <String>[];
+        for (final line in playlist!.split('\n')) {
+          final l = line.trim();
+          if (l.isEmpty || l.startsWith('#')) continue;
+          segs.add(base.resolve(l).toString());
+        }
+        if (segs.isEmpty) throw StateError('播放列表里没有分片');
+
+        final name = _safe('${task.title}-${task.episode ?? ''}');
+        final file = File('${outDir.path}/$name.ts');
+        final resume = task.done.clamp(0, segs.length);
+        final canResume = resume > 0 && await file.exists();
+        final sink = canResume
+            ? file.openWrite(mode: FileMode.append)
+            : file.openWrite();
+
+        _patch(key, total: segs.length, done: canResume ? resume : 0);
+        await _save();
+
+        for (var i = canResume ? resume : 0; i < segs.length; i++) {
+          final r = await client.get(Uri.parse(segs[i]), headers: headers);
+          if (r.statusCode >= 400) {
+            throw StateError('分片 ${i + 1} HTTP ${r.statusCode}');
+          }
+          sink.add(r.bodyBytes);
+          await sink.flush();
+          _patch(key, done: i + 1, path: file.path);
+          await _save();
+        }
+        await sink.flush();
+        await sink.close();
+        _patch(key, status: DlStatus.done, path: file.path);
+        await _save();
+        return;
+      }
+
+      // 直链（mp4/flv）：流式写入，按字节进度
+      final name = _safe('${task.title}-${task.episode ?? ''}');
+      final ext = url.toLowerCase().contains('.mp4') ? 'mp4' : 'bin';
+      final file = File('${outDir.path}/$name.$ext');
+      final req = http.Request('GET', Uri.parse(url))..headers.addAll(headers);
+      final resp = await client.send(req);
+      if (resp.statusCode >= 400) throw StateError('HTTP ${resp.statusCode}');
+      final totalBytes = resp.contentLength ?? 0;
+      var received = 0;
+      final sink = file.openWrite();
+      _patch(key, total: totalBytes, done: 0, path: file.path);
+      await for (final chunk in resp.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        _patch(key, done: received, path: file.path);
+        await _save();
+      }
+      await sink.flush();
+      await sink.close();
+      _patch(key, status: DlStatus.done, done: received, path: file.path);
+      await _save();
+    } finally {
+      client.close();
+    }
   }
 
   void _patch(
