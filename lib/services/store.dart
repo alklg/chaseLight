@@ -52,6 +52,7 @@ class AppStore extends ChangeNotifier {
 
   int _readSeconds = 0;
   int _watchSeconds = 0;
+  int _comicSeconds = 0;
 
   /// key = detailUrl，值为累计秒数；kind 记在 _mediaKind
   final Map<String, int> _mediaSeconds = {};
@@ -59,10 +60,16 @@ class AppStore extends ChangeNotifier {
 
   Duration get totalRead => Duration(seconds: _readSeconds);
   Duration get totalWatch => Duration(seconds: _watchSeconds);
+  Duration get totalComic => Duration(seconds: _comicSeconds);
   Duration spentOn(String key) => Duration(seconds: _mediaSeconds[key] ?? 0);
 
   /// 搜索历史按类型分开：搜剧名不该出现在书籍搜索里
-  final Map<String, List<String>> _history = {'video': [], 'novel': []};
+  /// 搜索历史按类型完全分开：搜剧名不进书、也不进漫画
+  final Map<String, List<String>> _history = {
+    'video': [],
+    'novel': [],
+    'comic': [],
+  };
   bool _darkMode = false;
   int _accent = 0;
   bool _ready = false;
@@ -87,20 +94,29 @@ class AppStore extends ChangeNotifier {
 
   UserAccount? get currentUser => _me;
 
-  /// 退出登录 / 换账号时清掉本机这份账号的缓存。
+  /// 退出登录 / 换账号时清掉本机这份账号的数据，避免 A 的内容串到 B。
   ///
-  /// 源、搜索历史、外观是设备级的，不动；收藏、进度、签名、身份属于账号。
+  /// 账号级：身份、收藏、进度、三类时长、阅读器偏好 —— 全清，切账号后由云端覆盖。
+  /// 设备级：源、搜索历史、外观壁纸 —— 不动（多台设备共用）。
   Future<void> clearLocalAccount() async {
     _me = null;
     _favorites = [];
     _watch = [];
     _signature = null;
+    _readSeconds = 0;
+    _watchSeconds = 0;
+    _comicSeconds = 0;
+    _mediaSeconds.clear();
+    _mediaKind.clear();
+    _readerPrefs = {};
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kUsers);
     await prefs.remove(_kFav);
     await prefs.remove(_kWatch);
     await prefs.remove(_kSig);
+    await prefs.remove(_kStats);
+    await prefs.remove(_kReader);
   }
 
   /// 登录后把云端资料落到本机。缺的字段按邮箱前缀/默认色补。
@@ -117,9 +133,17 @@ class AppStore extends ChangeNotifier {
     DateTime? createdAt,
     int? readSeconds,
     int? watchSeconds,
+    int? comicSeconds,
+    Map<String, dynamic>? readerPrefs,
   }) async {
-    // 换了账号：先把上一个账号留在本机的收藏/进度清掉，再落新身份
-    if (_me != null && _me!.id != uid) await clearLocalAccount();
+    // 换了账号：把上个账号留在本机的账号级数据全清，再让云端这份覆盖
+    final switching = _me != null && _me!.id != uid;
+    if (switching) {
+      await clearLocalAccount();
+      // 源是账号级：清掉 A 的源，等 mergeCloudSources 只拉 B 的
+      _sources = [];
+      await _saveSources();
+    }
     final nick = (nickname ?? '').trim();
     _me = UserAccount(
       id: uid,
@@ -144,14 +168,34 @@ class AppStore extends ChangeNotifier {
     await prefs.setString(_kUsers, jsonEncode(_me!.toJson()));
     if (_signature != null) await prefs.setString(_kSig, _signature!);
 
-    // 云端时长只增不减：取较大值，避免另一台设备把本机覆盖成更小
+    // 切账号：云端这份就是权威，直接覆盖（取较大值会把 A 的时长带进 B）
+    // 同账号重登：仍取较大值，避免另一台设备把本机覆盖成更小
     final r = readSeconds ?? 0;
     final w = watchSeconds ?? 0;
-    if (r > _readSeconds || w > _watchSeconds) {
+    final c = comicSeconds ?? 0;
+    if (switching) {
+      _readSeconds = r;
+      _watchSeconds = w;
+      _comicSeconds = c;
+      await _persistStats();
+    } else if (r > _readSeconds || w > _watchSeconds || c > _comicSeconds) {
       if (r > _readSeconds) _readSeconds = r;
       if (w > _watchSeconds) _watchSeconds = w;
+      if (c > _comicSeconds) _comicSeconds = c;
       await _persistStats();
     }
+
+    // 阅读器偏好同理：切账号覆盖，同账号以本地较新的为准（云端只补空缺）
+    if (readerPrefs != null && readerPrefs.isNotEmpty) {
+      _readerPrefs = switching
+          ? Map.of(readerPrefs)
+          : {...readerPrefs, ..._readerPrefs};
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kReader, jsonEncode(_readerPrefs));
+    }
+
+    // 换账号后按新 uid 重读外观（此时 _me 已是新身份）
+    if (switching) await reloadAppearance();
   }
 
   Future<void> _persistMe() async {
@@ -170,8 +214,11 @@ class AppStore extends ChangeNotifier {
   int get historyCount =>
       _history.values.fold(0, (sum, list) => sum + list.length);
 
-  static String _historyKey(SourceKind kind) =>
-      kind == SourceKind.novel ? 'novel' : 'video';
+  static String _historyKey(SourceKind kind) => switch (kind) {
+    SourceKind.novel => 'novel',
+    SourceKind.comic => 'comic',
+    _ => 'video',
+  };
   bool get ready => _ready;
   bool get darkMode => _darkMode;
 
@@ -267,14 +314,50 @@ class AppStore extends ChangeNotifier {
   /// 主题色下标，对应 kAccents
   int get accent => _accent;
 
+  /// 外观偏好按账号分桶，避免 A 的主题串到 B。未登录/设备级字段返回原 key。
+  /// 天气城市、自定义壁纸文件列表是设备级的，不走这里。
+  String _appearanceKey(String base) {
+    final uid = _me?.id;
+    return (uid == null || uid.isEmpty) ? base : '$base.$uid';
+  }
+
+  /// 从本机重读当前账号的外观偏好。换账号后调用，避免 A 的主题留在 B 界面。
+  /// 天气城市和自定义壁纸列表是设备级的，不在这里动。
+  Future<void> reloadAppearance() async {
+    final prefs = await SharedPreferences.getInstance();
+    _darkMode = prefs.getBool(_appearanceKey(_kDark)) ?? false;
+    _accent = prefs.getInt(_appearanceKey(_kAccent)) ?? 0;
+    _lang = prefs.getString(_appearanceKey(_kLang));
+    final wallName = prefs.getString(_appearanceKey(_kWall));
+    if (wallName != null && wallName.isNotEmpty) {
+      try {
+        final dir = await getApplicationDocumentsDirectory();
+        final file = File('${dir.path}/$wallName');
+        _wallpaper = file.existsSync() ? file.path : null;
+      } catch (_) {
+        _wallpaper = null;
+      }
+    } else {
+      _wallpaper = null;
+    }
+    _wallpaperId = prefs.getString(_appearanceKey(_kWallId));
+    final wallPreset = wallpaperById(_wallpaperId);
+    if (wallPreset != null) _darkMode = wallPreset.dark;
+    _wallpaperDim = prefs.getDouble(_appearanceKey(_kWallDim)) ?? 0.30;
+    _wallpaperTint = prefs.getInt(_appearanceKey(_kWallTint));
+    notifyListeners();
+  }
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    _darkMode = prefs.getBool(_kDark) ?? false;
-    _accent = prefs.getInt(_kAccent) ?? 0;
+    // 先读身份，外观 key 要按 uid 分桶
+    _me = _decodeMe(prefs.getString(_kUsers), prefs.getString(_kCurrentUser));
+    _darkMode = prefs.getBool(_appearanceKey(_kDark)) ?? false;
+    _accent = prefs.getInt(_appearanceKey(_kAccent)) ?? 0;
     _weatherCity = prefs.getString(_kCity) ?? '';
     // 只存文件名：iOS 每次更新 App，沙盒目录的 UUID 都会变，
     // 存绝对路径的话更新一次壁纸就丢了
-    final wallName = prefs.getString(_kWall);
+    final wallName = prefs.getString(_appearanceKey(_kWall));
     if (wallName != null && wallName.isNotEmpty) {
       try {
         final dir = await getApplicationDocumentsDirectory();
@@ -284,7 +367,7 @@ class AppStore extends ChangeNotifier {
         _wallpaper = null;
       }
     }
-    _wallpaperId = prefs.getString(_kWallId);
+    _wallpaperId = prefs.getString(_appearanceKey(_kWallId));
     // 启动时校正：选了内置壁纸就以壁纸的明暗为准，
     // 否则深色壁纸配浅色文字会看不清
     final wallPreset = wallpaperById(_wallpaperId);
@@ -318,8 +401,8 @@ class AppStore extends ChangeNotifier {
         );
       }
     }
-    _wallpaperDim = prefs.getDouble(_kWallDim) ?? 0.30;
-    _wallpaperTint = prefs.getInt(_kWallTint);
+    _wallpaperDim = prefs.getDouble(_appearanceKey(_kWallDim)) ?? 0.30;
+    _wallpaperTint = prefs.getInt(_appearanceKey(_kWallTint));
     _sources = _decodeList(prefs.getString(_kSources), MediaSource.fromJson);
     // 已知站点修正：规则更新后不用重新导入
     var fixed = false;
@@ -331,9 +414,8 @@ class AppStore extends ChangeNotifier {
       }
     }
     if (fixed) unawaited(_saveSources());
-    _me = _decodeMe(prefs.getString(_kUsers), prefs.getString(_kCurrentUser));
     _signature = prefs.getString(_kSig);
-    _lang = prefs.getString(_kLang);
+    _lang = prefs.getString(_appearanceKey(_kLang));
     final readerRaw = prefs.getString(_kReader);
     if (readerRaw != null) {
       try {
@@ -348,6 +430,7 @@ class AppStore extends ChangeNotifier {
         if (d is Map) {
           _readSeconds = (d['read'] as num?)?.toInt() ?? 0;
           _watchSeconds = (d['watch'] as num?)?.toInt() ?? 0;
+          _comicSeconds = (d['comic'] as num?)?.toInt() ?? 0;
           final per = d['per'];
           if (per is Map) {
             _mediaSeconds.clear();
@@ -424,7 +507,7 @@ class AppStore extends ChangeNotifier {
     _darkMode = v;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kDark, v);
+    await prefs.setBool(_appearanceKey(_kDark), v);
   }
 
   Future<void> setWallpaper(String? path, {Color? tint}) async {
@@ -434,14 +517,14 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     if (path == null) {
-      await prefs.remove(_kWall);
+      await prefs.remove(_appearanceKey(_kWall));
     } else {
       // 同时兼容老的绝对路径：统一抽成文件名再存
       final name = path.split('/').last;
-      await prefs.setString(_kWall, name);
-      await prefs.remove(_kWallId);
+      await prefs.setString(_appearanceKey(_kWall), name);
+      await prefs.remove(_appearanceKey(_kWallId));
       if (_wallpaperTint != null) {
-        await prefs.setInt(_kWallTint, _wallpaperTint!);
+        await prefs.setInt(_appearanceKey(_kWallTint), _wallpaperTint!);
       }
     }
   }
@@ -466,15 +549,15 @@ class AppStore extends ChangeNotifier {
     }
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kDark, _darkMode);
+    await prefs.setBool(_appearanceKey(_kDark), _darkMode);
     if (id == null) {
-      await prefs.remove(_kWallId);
-      await prefs.remove(_kWall);
-      await prefs.remove(_kWallTint);
+      await prefs.remove(_appearanceKey(_kWallId));
+      await prefs.remove(_appearanceKey(_kWall));
+      await prefs.remove(_appearanceKey(_kWallTint));
     } else {
-      await prefs.setString(_kWallId, id);
-      await prefs.remove(_kWall);
-      await prefs.remove(_kWallTint);
+      await prefs.setString(_appearanceKey(_kWallId), id);
+      await prefs.remove(_appearanceKey(_kWall));
+      await prefs.remove(_appearanceKey(_kWallTint));
     }
   }
 
@@ -482,7 +565,7 @@ class AppStore extends ChangeNotifier {
     _wallpaperDim = v.clamp(0.0, 0.8);
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(_kWallDim, _wallpaperDim);
+    await prefs.setDouble(_appearanceKey(_kWallDim), _wallpaperDim);
   }
 
   Future<void> setWeatherCity(String name) async {
@@ -498,7 +581,7 @@ class AppStore extends ChangeNotifier {
     _accent = i;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_kAccent, i);
+    await prefs.setInt(_appearanceKey(_kAccent), i);
   }
 
   static List<T> _decodeList<T>(
@@ -638,8 +721,13 @@ class AppStore extends ChangeNotifier {
   }
 
   MediaSource _withFreshId(MediaSource src) {
+    // id 带当前账号 uid 前缀：源是账号级的，id 天然带归属，跨账号不会撞车
+    final owner = _me?.id;
+    final ownerTag = (owner != null && owner.length >= 8)
+        ? owner.substring(0, 8)
+        : 'local';
     return MediaSource(
-      id: 's_${DateTime.now().microsecondsSinceEpoch}_${_sources.length}',
+      id: 's_${ownerTag}_${DateTime.now().microsecondsSinceEpoch}_${_sources.length}',
       name: src.name,
       baseUrl: src.baseUrl,
       searchUrl: src.searchUrl,
@@ -708,16 +796,30 @@ class AppStore extends ChangeNotifier {
     final sec = d.inSeconds;
     if (sec <= 0) return;
     final key = detailUrl;
-    if (kind == SourceKind.novel) {
-      _readSeconds += sec;
-    } else {
-      _watchSeconds += sec;
+    // 三类时长各算各的，互不混算
+    switch (kind) {
+      case SourceKind.novel:
+        _readSeconds += sec;
+      case SourceKind.comic:
+        _comicSeconds += sec;
+      case SourceKind.video:
+        _watchSeconds += sec;
     }
     _mediaSeconds[key] = (_mediaSeconds[key] ?? 0) + sec;
-    _mediaKind[key] = kind == SourceKind.novel ? 'novel' : 'video';
+    _mediaKind[key] = kind == SourceKind.novel
+        ? 'novel'
+        : kind == SourceKind.comic
+        ? 'comic'
+        : 'video';
     notifyListeners();
     await _persistStats();
-    unawaited(SyncService.pushStats(read: _readSeconds, watch: _watchSeconds));
+    unawaited(
+      SyncService.pushStats(
+        read: _readSeconds,
+        watch: _watchSeconds,
+        comic: _comicSeconds,
+      ),
+    );
   }
 
   Future<void> _persistStats() async {
@@ -727,6 +829,7 @@ class AppStore extends ChangeNotifier {
       jsonEncode({
         'read': _readSeconds,
         'watch': _watchSeconds,
+        'comic': _comicSeconds,
         'per': _mediaSeconds,
         'kinds': _mediaKind,
       }),
@@ -738,6 +841,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kReader, jsonEncode(_readerPrefs));
+    unawaited(SyncService.pushReaderPrefs(_readerPrefs));
   }
 
   /// 语言代码：null 跟随系统，'zh' / 'en' 强制
@@ -748,9 +852,9 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     if (code == null) {
-      await prefs.remove(_kLang);
+      await prefs.remove(_appearanceKey(_kLang));
     } else {
-      await prefs.setString(_kLang, code);
+      await prefs.setString(_appearanceKey(_kLang), code);
     }
   }
 
@@ -950,6 +1054,7 @@ class AppStore extends ChangeNotifier {
   Future<void> mergeCloudTime() async {
     final novel = await SyncService.pullMediaTime('novel');
     final video = await SyncService.pullMediaTime('video');
+    final comic = await SyncService.pullMediaTime('comic');
 
     void absorb(List<Map<String, dynamic>> rows, String kind) {
       for (final r in rows) {
@@ -963,6 +1068,7 @@ class AppStore extends ChangeNotifier {
 
     absorb(novel, 'novel');
     absorb(video, 'video');
+    absorb(comic, 'comic');
 
     var sumRead = 0;
     var sumWatch = 0;
@@ -995,10 +1101,15 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> mergeCloudFavorites() async {
+    // 云端标记删除的，本机也删——否则 A 删了 B 还留着
+    final deleted = await SyncService.pullDeletedFavoriteUrls();
+    if (deleted.isNotEmpty) {
+      _favorites.removeWhere((f) => deleted.contains(f.detailUrl));
+    }
     final cloud = await SyncService.pullFavorites();
-    if (cloud.isEmpty) return;
+    if (cloud.isEmpty && deleted.isEmpty) return;
     final keys = _favorites.map((e) => e.key).toSet();
-    var changed = false;
+    var changed = deleted.isNotEmpty;
     for (final f in cloud) {
       // 源已不存在：孤儿收藏，删云端的，也不再放回列表
       if (!_sources.any((s) => s.id == f.sourceId)) {
@@ -1039,9 +1150,14 @@ class AppStore extends ChangeNotifier {
   ///
   /// 云端 progress 表没有 source_name，回来后按 source_id 在本地补。
   Future<void> mergeCloudProgress() async {
+    // 云端标记删除的进度，本机也删
+    final deleted = await SyncService.pullDeletedProgressUrls();
+    if (deleted.isNotEmpty) {
+      _watch.removeWhere((w) => deleted.contains(w.detailUrl));
+    }
     final cloud = await SyncService.pullProgress();
-    if (cloud.isEmpty) return;
-    var changed = false;
+    if (cloud.isEmpty && deleted.isEmpty) return;
+    var changed = deleted.isNotEmpty;
     for (final r in cloud) {
       // 源已经不在了（重导入换了 id）：这类记录不该再出现，顺手清掉
       if (!_sources.any((s) => s.id == r.sourceId)) {
@@ -1135,17 +1251,52 @@ class AppStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHistory, jsonEncode(_history));
     notifyListeners();
+    unawaited(SyncService.pushHistory(kind, list));
   }
 
   /// 传 kind 只清这个类型；不传清全部（设置页用）
   Future<void> clearHistory([SourceKind? kind]) async {
     if (kind == null) {
-      for (final list in _history.values) {
-        list.clear();
+      for (final entry in _history.entries) {
+        entry.value.clear();
+        unawaited(SyncService.pushHistory(_kindFromKey(entry.key), const []));
       }
     } else {
       _history[_historyKey(kind)]!.clear();
+      unawaited(SyncService.pushHistory(kind, const []));
     }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kHistory, jsonEncode(_history));
+    notifyListeners();
+  }
+
+  static SourceKind _kindFromKey(String key) => switch (key) {
+    'novel' => SourceKind.novel,
+    'comic' => SourceKind.comic,
+    _ => SourceKind.video,
+  };
+
+  /// 登录后把云端历史并回本地：云端有则用云端（服务端为权威）
+  Future<void> mergeCloudHistory() async {
+    var changed = false;
+    for (final kind in const [
+      SourceKind.video,
+      SourceKind.novel,
+      SourceKind.comic,
+    ]) {
+      final cloud = await SyncService.pullHistory(kind);
+      if (cloud.isEmpty) continue;
+      final key = _historyKey(kind);
+      final local = _history[key]!;
+      if (cloud.length != local.length ||
+          !cloud.every((e) => local.contains(e))) {
+        local
+          ..clear()
+          ..addAll(cloud.take(20));
+        changed = true;
+      }
+    }
+    if (!changed) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHistory, jsonEncode(_history));
     notifyListeners();

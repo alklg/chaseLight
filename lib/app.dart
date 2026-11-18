@@ -177,7 +177,12 @@ class _AuthGateState extends State<AuthGate> {
     if (_loadingProfile) return;
     _loadingProfile = true;
     try {
-      await _loadCloudProfile();
+      // 差网时云端资料（profiles + 头像/封面图）可能一直不返回，
+      // 不能让它把首页挡住：最多等 6 秒，等不到就先用本机数据进去，
+      // 请求在后台继续跑，回来了照样会 notifyListeners。
+      await _loadCloudProfile().timeout(const Duration(seconds: 6));
+    } catch (_) {
+      // 超时/失败都照旧往下走，本地数据是主数据
     } finally {
       _loadingProfile = false;
     }
@@ -205,6 +210,10 @@ class _AuthGateState extends State<AuthGate> {
       coverUrl: row?['cover'] as String?,
       readSeconds: (row?['read_seconds'] as num?)?.toInt(),
       watchSeconds: (row?['watch_seconds'] as num?)?.toInt(),
+      comicSeconds: (row?['comic_seconds'] as num?)?.toInt(),
+      readerPrefs: row?['reader_prefs'] is Map
+          ? Map<String, dynamic>.from(row!['reader_prefs'] as Map)
+          : null,
       createdAt: DateTime.tryParse(row?['created_at'] as String? ?? ''),
     );
     await store.cacheProfileImages();
@@ -247,6 +256,7 @@ class _AuthGateState extends State<AuthGate> {
     unawaited(store.mergeCloudTime());
     unawaited(store.mergeCloudFavorites());
     unawaited(store.mergeCloudProgress());
+    unawaited(store.mergeCloudHistory());
     unawaited(store.mergeCloudProfile());
   }
 }

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/user_account.dart';
+import '../services/account_switcher.dart';
 import '../services/store.dart';
 import '../services/supabase_service.dart';
 import '../theme/app_theme.dart';
@@ -71,7 +72,9 @@ class AccountPage extends StatelessWidget {
     );
     if (!ok) return;
     try {
+      final uid = SupabaseService.user?.id;
       await SupabaseService.deleteAccount();
+      if (uid != null) await AccountSwitcher.forget(uid);
       await SupabaseService.signOut();
     } catch (_) {
       if (!context.mounted) return;
@@ -136,7 +139,11 @@ class _CloudCard extends StatelessWidget {
           ),
           if (signedIn)
             GestureDetector(
-              onTap: () => SupabaseService.signOut(),
+              onTap: () async {
+                final uid = SupabaseService.user?.id;
+                if (uid != null) await AccountSwitcher.forget(uid);
+                await SupabaseService.signOut();
+              },
               behavior: HitTestBehavior.opaque,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
