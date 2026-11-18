@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../l10n/app_localizations.dart';
+import '../models/media_source.dart';
 import '../services/downloads.dart';
+import '../services/store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
+import 'detail_page.dart';
 
 /// 下载列表：离线任务都在这里，重启后仍能看到进度。
 class DownloadsPage extends StatelessWidget {
@@ -113,20 +117,39 @@ class DownloadsPage extends StatelessWidget {
                       if (task.status == DlStatus.done &&
                           task.path != null) ...[
                         const SizedBox(height: 6),
-                        GestureDetector(
-                          onTap: () => SharePlus.instance.share(
-                            ShareParams(
-                              files: [XFile(task.path!)],
-                              text: task.title,
+                        Row(
+                          children: [
+                            if (task.mediaUrl == null)
+                              GestureDetector(
+                                onTap: () => _open(context, task),
+                                behavior: HitTestBehavior.opaque,
+                                child: Text(
+                                  t.continueRead,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ),
+                            if (task.mediaUrl == null)
+                              const SizedBox(width: 18),
+                            GestureDetector(
+                              onTap: () => SharePlus.instance.share(
+                                ShareParams(
+                                  files: [XFile(task.path!)],
+                                  text: task.title,
+                                ),
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              child: Text(
+                                t.downloadExport,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.primary,
+                                ),
+                              ),
                             ),
-                          ),
-                          child: Text(
-                            t.downloadExport,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: AppColors.primary,
-                            ),
-                          ),
+                          ],
                         ),
                       ],
                     ],
@@ -135,6 +158,36 @@ class DownloadsPage extends StatelessWidget {
               },
             );
           },
+        ),
+      ),
+    );
+  }
+
+  /// 打开已下载的书。目录来自下载时落盘的 DetailCache，没网也能进。
+  void _open(BuildContext context, DownloadTask task) {
+    final t = L.of(context)!;
+    MediaSource? found;
+    for (final s in context.read<AppStore>().sources) {
+      if (s.id == task.sourceId) {
+        found = s;
+        break;
+      }
+    }
+    final source = found;
+    if (source == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(t.sourceDeletedBook)));
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DetailPage(
+          source: source,
+          pageUrl: task.pageUrl,
+          fallbackTitle: task.title,
+          fallbackCover: task.cover,
         ),
       ),
     );

@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/drama.dart';
 import '../models/media_source.dart';
+import 'detail_cache.dart';
+import 'novel_cache.dart';
 import 'rule_engine.dart';
 import 'store.dart';
 
@@ -124,6 +126,9 @@ class DownloadManager extends ChangeNotifier {
   bool _working = false;
   SourceRuleEngine? _engine;
 
+  /// 这次启动已经尝试回填过的书，失败的不反复读大文件
+  final Set<String> _backfillTried = {};
+
   List<DownloadTask> get tasks => List.unmodifiable(_tasks);
 
   int get activeCount => _tasks.where((t) => t.status != DlStatus.done).length;
@@ -155,8 +160,112 @@ class DownloadManager extends ChangeNotifier {
       }
     }
     notifyListeners();
+    // 老版本下载只写了整本 txt，阅读器读不到，启动时补一次分章缓存
+    unawaited(_backfillFromTxt());
     // 冷启动网络还没就绪，等一下再跑，避免一上来全失败
     Future<void>.delayed(const Duration(seconds: 3), () => _pump());
+  }
+
+  /// 把「只有 txt、没有分章缓存」的旧下载补成阅读器能读的 NovelCache。
+  ///
+  /// 按章节名在 txt 里顺序定位切段：章节名由下载时原样写入，顺序可靠；
+  /// 对不上的（缺太多章节名）整本跳过——宁可不缓存，也不给错位正文。
+  Future<void> _backfillFromTxt() async {
+    final store = _store;
+    if (store == null) return;
+    for (final task in _tasks) {
+      // 下载中/排队中的等下完再说；视频没有章节结构，跳过
+      if (task.mediaUrl != null) continue;
+      if (task.status == DlStatus.queued || task.status == DlStatus.running) {
+        continue;
+      }
+      if (!_backfillTried.add(task.key)) continue;
+      final path = task.path;
+      if (path == null) continue;
+      final cached = await NovelCache.cachedIndexes(
+        task.sourceId,
+        task.pageUrl,
+      );
+      MediaSource? found;
+      for (final s in store.sources) {
+        if (s.id == task.sourceId) {
+          found = s;
+          break;
+        }
+      }
+      if (found == null) continue;
+      final detail = await DetailCache.read(found, task.pageUrl);
+      if (detail == null || detail.episodes.isEmpty) continue;
+      // 已经缓存齐了就不必再读那个几 MB 的 txt
+      if (cached.length >= detail.episodes.length) continue;
+      final file = File(path);
+      if (!await file.exists()) continue;
+
+      late final List<String> lines;
+      try {
+        lines = (await file.readAsString()).split('\n');
+      } catch (_) {
+        continue;
+      }
+
+      // 每章标题所在行；找不到记 -1
+      final starts = <int>[];
+      var cursor = 0;
+      for (final ep in detail.episodes) {
+        final name = ep.name.trim();
+        var hit = -1;
+        if (name.isEmpty) {
+          // 空标题会匹配到任意空行，直接当没找到
+          starts.add(hit);
+          continue;
+        }
+        for (var i = cursor; i < lines.length; i++) {
+          if (lines[i].trim() == name) {
+            hit = i;
+            cursor = i + 1;
+            break;
+          }
+        }
+        starts.add(hit);
+      }
+      final hits = starts.where((i) => i >= 0).length;
+      // 命中不到八成，说明这份 txt 和当前目录对不上，别硬切
+      if (hits * 10 < detail.episodes.length * 8) continue;
+
+      for (var i = 0; i < starts.length; i++) {
+        final begin = starts[i];
+        if (begin < 0) continue;
+        // 已经联网读到过的章节不覆盖
+        if (cached.contains(i)) continue;
+        var end = lines.length;
+        for (var j = i + 1; j < starts.length; j++) {
+          if (starts[j] > begin) {
+            end = starts[j];
+            break;
+          }
+        }
+        final paragraphs = <String>[];
+        for (var k = begin + 1; k < end; k++) {
+          final line = lines[k].trim();
+          if (line.isEmpty) continue;
+          if (line == '[本章抓取失败]') break;
+          paragraphs.add(line);
+        }
+        if (paragraphs.isEmpty) continue;
+        final ep = detail.episodes[i];
+        await NovelCache.write(
+          task.sourceId,
+          task.pageUrl,
+          i,
+          ChapterContent(
+            title: ep.name,
+            url: ep.url,
+            paragraphs: paragraphs,
+            charCount: paragraphs.fold<int>(0, (n, p) => n + p.length),
+          ),
+        );
+      }
+    }
   }
 
   Future<DownloadTask> enqueue({
@@ -318,6 +427,8 @@ class DownloadManager extends ChangeNotifier {
       fallbackTitle: task.title,
       fallbackCover: task.cover,
     );
+    // 目录一起落盘：没网时从下载页/收藏点进来，章节列表还能出得来
+    unawaited(DetailCache.write(detail));
     _patch(key, total: detail.episodes.length);
 
     final dir = await getApplicationDocumentsDirectory();
@@ -326,7 +437,8 @@ class DownloadManager extends ChangeNotifier {
     final file = File('${outDir.path}/${_safe(task.title)}.txt');
 
     // 断点续写：上次已经下到 done 章，就直接从 done 往后追加
-    final alreadyDone = task.done.clamp(0, detail.episodes.length);
+    final total = detail.episodes.length;
+    final alreadyDone = task.done.clamp(0, total);
     final canResume = alreadyDone > 0 && await file.exists();
     final sink = canResume
         ? file.openWrite(mode: FileMode.append)
@@ -340,26 +452,28 @@ class DownloadManager extends ChangeNotifier {
     _patch(key, done: done, path: file.path);
     await _save();
 
-    for (var i = done; i < detail.episodes.length; i++) {
-      final ep = detail.episodes[i];
-      try {
-        final c = await engine.chapter(source, ep.url, fallbackTitle: ep.name);
+    // 每批并发抓 4 章。原来一章一章排队，500 章的书要十几分钟；
+    // 再高容易被源站限流，4 是速度和不被封之间的折中。
+    const parallel = 4;
+    for (var start = done; start < total; start += parallel) {
+      final end = start + parallel < total ? start + parallel : total;
+      final batch = await Future.wait([
+        for (var i = start; i < end; i++)
+          _fetchChapter(engine, source, task, detail.episodes[i], i),
+      ]);
+      for (var i = start; i < end; i++) {
+        final ep = detail.episodes[i];
+        final c = batch[i - start];
         sink
           ..writeln(ep.name)
-          ..writeln()
-          ..writeln(c.paragraphs.join('\n\n'))
           ..writeln();
-      } catch (_) {
-        sink
-          ..writeln(ep.name)
-          ..writeln()
-          ..writeln('[本章抓取失败]')
-          ..writeln();
+        sink.writeln(c == null ? '[本章抓取失败]' : c.paragraphs.join('\n\n'));
+        sink.writeln();
       }
       await sink.flush();
-      done = i + 1;
+      done = end;
       _patch(key, done: done, path: file.path);
-      // 每章都落盘：进程被杀后重启能接着下，而不是从头来
+      // 每批落盘：进程被杀后重启从这批接着下，不用从头来
       await _save();
     }
 
@@ -367,6 +481,31 @@ class DownloadManager extends ChangeNotifier {
     await sink.close();
     _patch(key, status: DlStatus.done, done: done, path: file.path);
     await _save();
+  }
+
+  /// 抓一章正文，同时写进阅读器认的离线缓存。
+  ///
+  /// 下载和阅读原来是两套存储：下载只写整本 txt（只给导出用），
+  /// 阅读器只读 NovelCache 的分章 json，于是「下完没网看不了」。
+  /// 现在下到哪章就缓到哪章——下载还没跑完，已经能离线读前面的章节。
+  Future<ChapterContent?> _fetchChapter(
+    SourceRuleEngine engine,
+    MediaSource source,
+    DownloadTask task,
+    Episode episode,
+    int index,
+  ) async {
+    try {
+      final c = await engine.chapter(
+        source,
+        episode.url,
+        fallbackTitle: episode.name,
+      );
+      await NovelCache.write(task.sourceId, task.pageUrl, index, c);
+      return c;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 视频：mp4 直链直接流式落盘；m3u8 下全部分片按顺序拼成 .ts
