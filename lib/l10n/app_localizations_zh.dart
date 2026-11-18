@@ -822,7 +822,7 @@ class LZh extends L {
   }
 
   @override
-  String get sourcesEmptyBody => '把源配置（JSON）粘进来就能开始搜索。\n影视和小说分开管理，各自独立生效。';
+  String get sourcesEmptyBody => '把源配置（JSON）粘进来就能开始搜索。\n影视、小说和漫画分开管理，各自独立生效。';
 
   @override
   String sourceAdded(Object name) {
@@ -1131,5 +1131,95 @@ class LZh extends L {
   @override
   String switchDone(Object name) {
     return '已换到 $name';
+  }
+
+  @override
+  String get switchAccount => '切换账号';
+
+  @override
+  String get addAccount => '添加账号';
+
+  @override
+  String get currentAccount => '当前账号';
+
+  @override
+  String get switchAccountHint => '切走时会保留当前账号的登录状态，可以直接切回来。';
+
+  @override
+  String get switchAccountFailed => '切换失败，请重新登录';
+
+  @override
+  String get accountRemoved => '已移除账号';
+
+  @override
+  String get switchAccountEmpty => '没有其他账号，添加一个吧';
+
+  @override
+  String get tabComic => '看漫画';
+
+  @override
+  String get kindComic => '漫画';
+
+  @override
+  String get searchComicHint => '搜漫画名';
+
+  @override
+  String get shelfComic => '漫画架';
+
+  @override
+  String get emptyComicHint => '看过的漫画会记在这里';
+
+  @override
+  String get continueComic => '继续看';
+
+  @override
+  String get removeFromComic => '从漫画列表移除？';
+
+  @override
+  String get removeFromComicHint => '这部漫画的进度和收藏都会被删除。';
+
+  @override
+  String comicCountPill(Object count) {
+    return '漫画 $count';
+  }
+
+  @override
+  String get noComicSource => '还没有漫画源';
+
+  @override
+  String get noUsableComicSource => '没有可用的漫画源';
+
+  @override
+  String get addComicSourceHint => '先去「设置 → 内容源」加一个漫画源';
+
+  @override
+  String get sourceDeletedComic => '漫画源已被删除';
+
+  @override
+  String get comicNoImages => '这一话没解析出图片';
+
+  @override
+  String get comicRuleHint => '检查一下这一话的图片选择器';
+
+  @override
+  String get genGalleryRule => '生成漫画规则';
+
+  @override
+  String comicTotal(num count) {
+    return '共 $count 话';
+  }
+
+  @override
+  String get totalComicReading => '看漫画';
+
+  @override
+  String get importSourcesFromAccount => '导入这个账号的内容源';
+
+  @override
+  String get importSourcesEmpty => '这个账号还没有存过内容源';
+
+  @override
+  String importSourcesFrom(Object count, Object name) {
+    return '已从 $name 导入 $count 个源';
   }
 }

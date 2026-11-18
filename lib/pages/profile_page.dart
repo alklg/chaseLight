@@ -292,6 +292,13 @@ class _HeadCard extends StatelessWidget {
                           value: spentText(store.totalWatch, t),
                         ),
                       ),
+                      Container(width: 1, height: 26, color: AppColors.divider),
+                      Expanded(
+                        child: _Stat(
+                          label: t.totalComicReading,
+                          value: spentText(store.totalComic, t),
+                        ),
+                      ),
                     ],
                   ),
                 ),

@@ -139,6 +139,7 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     final t = L.of(context)!;
     final isNovel = widget.kind == SourceKind.novel;
+    final isComic = widget.kind == SourceKind.comic;
     const topPad = 8.0;
 
     return AppBackground(
@@ -148,7 +149,11 @@ class _SearchPageState extends State<SearchPage> {
           title: _SearchField(
             controller: _input,
             onSubmit: _run,
-            hint: isNovel ? t.searchBookHint : t.searchVideoHint,
+            hint: isComic
+                ? t.searchComicHint
+                : isNovel
+                ? t.searchBookHint
+                : t.searchVideoHint,
           ),
           actions: [
             if (_browsable != null)
@@ -183,19 +188,29 @@ class _SearchPageState extends State<SearchPage> {
                 },
                 onClear: () =>
                     context.read<AppStore>().clearHistory(widget.kind),
-                emptyText: isNovel ? t.searchNovelHint : t.searchVideoHint,
+                emptyText: isComic
+                    ? t.searchComicHint
+                    : isNovel
+                    ? t.searchNovelHint
+                    : t.searchVideoHint,
               )
             : _results.isEmpty
             ? Padding(
                 padding: EdgeInsets.only(top: topPad),
                 child: _EmptyView(
                   text: _activeSources.isEmpty
-                      ? (isNovel
+                      ? (isComic
+                            ? t.noUsableComicSource
+                            : isNovel
                             ? t.noUsableNovelSource
                             : t.noUsableVideoSource)
                       : t.noResultFor(_keyword),
                   hint: _activeSources.isEmpty
-                      ? (isNovel ? t.addNovelSourceHint : t.addVideoSourceHint)
+                      ? (isComic
+                            ? t.addComicSourceHint
+                            : isNovel
+                            ? t.addNovelSourceHint
+                            : t.addVideoSourceHint)
                       : t.tryAnotherKeyword,
                 ),
               )
@@ -475,7 +490,7 @@ class _ResultCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(11),
               child: _Cover(
                 url: item.cover,
-                isNovel: item.kind == SourceKind.novel,
+                isNovel: item.kind != SourceKind.video,
               ),
             ),
           ),

@@ -297,7 +297,7 @@ class LEn extends L {
 
   @override
   String get signupSub =>
-      'Email and password is all — nickname can change anytime';
+      'All you need is an email and password — nickname can change anytime';
 
   @override
   String get login => 'Sign in';
@@ -847,7 +847,7 @@ class LEn extends L {
 
   @override
   String get sourcesEmptyBody =>
-      'Paste a source config (JSON) to start searching.\nShows and books are managed separately.';
+      'Paste a source config (JSON) to start searching.\nShows, books and comics are managed separately.';
 
   @override
   String sourceAdded(Object name) {
@@ -1255,5 +1255,104 @@ class LEn extends L {
   @override
   String switchDone(Object name) {
     return 'Switched to $name';
+  }
+
+  @override
+  String get switchAccount => 'Switch account';
+
+  @override
+  String get addAccount => 'Add account';
+
+  @override
+  String get currentAccount => 'Current account';
+
+  @override
+  String get switchAccountHint =>
+      'Your current account stays signed in, so you can switch back.';
+
+  @override
+  String get switchAccountFailed => 'Couldn\'t switch account — sign in again';
+
+  @override
+  String get accountRemoved => 'Account removed';
+
+  @override
+  String get switchAccountEmpty => 'No other accounts — add one to switch';
+
+  @override
+  String get tabComic => 'Comics';
+
+  @override
+  String get kindComic => 'Comics';
+
+  @override
+  String get searchComicHint => 'Search comic titles';
+
+  @override
+  String get shelfComic => 'Comics shelf';
+
+  @override
+  String get emptyComicHint => 'Comics you read will show up here';
+
+  @override
+  String get continueComic => 'Keep reading';
+
+  @override
+  String get removeFromComic => 'Remove from comics?';
+
+  @override
+  String get removeFromComicHint =>
+      'This comic\'s progress and favorite will be deleted.';
+
+  @override
+  String comicCountPill(Object count) {
+    return 'Comics $count';
+  }
+
+  @override
+  String get noComicSource => 'No comic sources yet';
+
+  @override
+  String get noUsableComicSource => 'No usable comic sources';
+
+  @override
+  String get addComicSourceHint =>
+      'Add a comic source in Settings → Sources first';
+
+  @override
+  String get sourceDeletedComic => 'This comic source was removed';
+
+  @override
+  String get comicNoImages => 'No images found in this chapter';
+
+  @override
+  String get comicRuleHint => 'Check the image selector for this chapter';
+
+  @override
+  String get genGalleryRule => 'Generate comic rules';
+
+  @override
+  String comicTotal(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count chapters',
+      one: '1 chapter',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get totalComicReading => 'Comics';
+
+  @override
+  String get importSourcesFromAccount => 'Import this account\'s sources';
+
+  @override
+  String get importSourcesEmpty => 'No sources saved for this account yet';
+
+  @override
+  String importSourcesFrom(Object count, Object name) {
+    return 'Imported $count sources from $name';
   }
 }

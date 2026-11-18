@@ -1666,7 +1666,7 @@ abstract class L {
   /// No description provided for @sourcesEmptyBody.
   ///
   /// In zh, this message translates to:
-  /// **'把源配置（JSON）粘进来就能开始搜索。\n影视和小说分开管理，各自独立生效。'**
+  /// **'把源配置（JSON）粘进来就能开始搜索。\n影视、小说和漫画分开管理，各自独立生效。'**
   String get sourcesEmptyBody;
 
   /// No description provided for @sourceAdded.
@@ -2160,6 +2160,174 @@ abstract class L {
   /// In zh, this message translates to:
   /// **'已换到 {name}'**
   String switchDone(Object name);
+
+  /// No description provided for @switchAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换账号'**
+  String get switchAccount;
+
+  /// No description provided for @addAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加账号'**
+  String get addAccount;
+
+  /// No description provided for @currentAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前账号'**
+  String get currentAccount;
+
+  /// No description provided for @switchAccountHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'切走时会保留当前账号的登录状态，可以直接切回来。'**
+  String get switchAccountHint;
+
+  /// No description provided for @switchAccountFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换失败，请重新登录'**
+  String get switchAccountFailed;
+
+  /// No description provided for @accountRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已移除账号'**
+  String get accountRemoved;
+
+  /// No description provided for @switchAccountEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有其他账号，添加一个吧'**
+  String get switchAccountEmpty;
+
+  /// No description provided for @tabComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'看漫画'**
+  String get tabComic;
+
+  /// No description provided for @kindComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画'**
+  String get kindComic;
+
+  /// No description provided for @searchComicHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜漫画名'**
+  String get searchComicHint;
+
+  /// No description provided for @shelfComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画架'**
+  String get shelfComic;
+
+  /// No description provided for @emptyComicHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'看过的漫画会记在这里'**
+  String get emptyComicHint;
+
+  /// No description provided for @continueComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续看'**
+  String get continueComic;
+
+  /// No description provided for @removeFromComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'从漫画列表移除？'**
+  String get removeFromComic;
+
+  /// No description provided for @removeFromComicHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'这部漫画的进度和收藏都会被删除。'**
+  String get removeFromComicHint;
+
+  /// No description provided for @comicCountPill.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画 {count}'**
+  String comicCountPill(Object count);
+
+  /// No description provided for @noComicSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有漫画源'**
+  String get noComicSource;
+
+  /// No description provided for @noUsableComicSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有可用的漫画源'**
+  String get noUsableComicSource;
+
+  /// No description provided for @addComicSourceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'先去「设置 → 内容源」加一个漫画源'**
+  String get addComicSourceHint;
+
+  /// No description provided for @sourceDeletedComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画源已被删除'**
+  String get sourceDeletedComic;
+
+  /// No description provided for @comicNoImages.
+  ///
+  /// In zh, this message translates to:
+  /// **'这一话没解析出图片'**
+  String get comicNoImages;
+
+  /// No description provided for @comicRuleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查一下这一话的图片选择器'**
+  String get comicRuleHint;
+
+  /// No description provided for @genGalleryRule.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成漫画规则'**
+  String get genGalleryRule;
+
+  /// No description provided for @comicTotal.
+  ///
+  /// In zh, this message translates to:
+  /// **'共 {count} 话'**
+  String comicTotal(num count);
+
+  /// No description provided for @totalComicReading.
+  ///
+  /// In zh, this message translates to:
+  /// **'看漫画'**
+  String get totalComicReading;
+
+  /// No description provided for @importSourcesFromAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入这个账号的内容源'**
+  String get importSourcesFromAccount;
+
+  /// No description provided for @importSourcesEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个账号还没有存过内容源'**
+  String get importSourcesEmpty;
+
+  /// No description provided for @importSourcesFrom.
+  ///
+  /// In zh, this message translates to:
+  /// **'已从 {name} 导入 {count} 个源'**
+  String importSourcesFrom(Object count, Object name);
 }
 
 class _LDelegate extends LocalizationsDelegate<L> {

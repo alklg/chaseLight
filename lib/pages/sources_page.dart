@@ -63,12 +63,29 @@ class _SourcesPageState extends State<SourcesPage> {
 
   void _select(SourceKind kind) {
     if (_kind == kind) return;
+    final target = switch (kind) {
+      SourceKind.video => 0,
+      SourceKind.novel => 1,
+      SourceKind.comic => 2,
+    };
+    final current =
+        _page.page?.round() ??
+        switch (_kind) {
+          SourceKind.video => 0,
+          SourceKind.novel => 1,
+          SourceKind.comic => 2,
+        };
     setState(() => _kind = kind);
-    _page.animateToPage(
-      kind == SourceKind.video ? 0 : 1,
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
-    );
+    // 跨两页直接跳，不让滚动动画扫过中间页
+    if ((current - target).abs() > 1) {
+      _page.jumpToPage(target);
+    } else {
+      _page.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
@@ -76,8 +93,9 @@ class _SourcesPageState extends State<SourcesPage> {
     final t = L.of(context)!;
     final store = context.watch<AppStore>();
     final all = store.sources;
-    final videoCount = all.where((s) => !s.isNovel).length;
+    final videoCount = all.where((s) => s.kind == SourceKind.video).length;
     final novelCount = all.where((s) => s.isNovel).length;
+    final comicCount = all.where((s) => s.isComic).length;
 
     return AppBackground(
       child: Scaffold(
@@ -136,6 +154,16 @@ class _SourcesPageState extends State<SourcesPage> {
                     dense: true,
                     onTap: () => _select(SourceKind.novel),
                   ),
+                  const SizedBox(width: 8),
+                  KindPill(
+                    label: comicCount > 0
+                        ? t.comicCountPill(comicCount)
+                        : t.tabComic,
+                    icon: Icons.auto_stories_outlined,
+                    active: _kind == SourceKind.comic,
+                    dense: true,
+                    onTap: () => _select(SourceKind.comic),
+                  ),
                 ],
               ),
             ),
@@ -143,7 +171,11 @@ class _SourcesPageState extends State<SourcesPage> {
               child: PageView(
                 controller: _page,
                 onPageChanged: (i) => setState(
-                  () => _kind = i == 0 ? SourceKind.video : SourceKind.novel,
+                  () => _kind = switch (i) {
+                    0 => SourceKind.video,
+                    1 => SourceKind.novel,
+                    _ => SourceKind.comic,
+                  },
                 ),
                 children: [
                   _SourceList(
@@ -153,6 +185,10 @@ class _SourcesPageState extends State<SourcesPage> {
                   _SourceList(
                     kind: SourceKind.novel,
                     onAdd: () => _showImportSheet(context, SourceKind.novel),
+                  ),
+                  _SourceList(
+                    kind: SourceKind.comic,
+                    onAdd: () => _showImportSheet(context, SourceKind.comic),
                   ),
                 ],
               ),
@@ -248,16 +284,8 @@ class _SourceTile extends StatelessWidget {
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
-                  children: source.isNovel
+                  children: source.kind == SourceKind.video
                       ? [
-                          _Chip(label: t.kindNovel),
-                          _Chip(
-                            label: source.detail == null
-                                ? t.onlySearch
-                                : t.supportCatalog,
-                          ),
-                        ]
-                      : [
                           _Chip(
                             label: source.isApi || source.detail != null
                                 ? t.supportEpisodes
@@ -269,6 +297,16 @@ class _SourceTile extends StatelessWidget {
                                   ? t.directPlay
                                   : t.webSniff,
                             ),
+                        ]
+                      : [
+                          _Chip(
+                            label: source.isComic ? t.kindComic : t.kindNovel,
+                          ),
+                          _Chip(
+                            label: source.detail == null
+                                ? t.onlySearch
+                                : t.supportCatalog,
+                          ),
                         ],
                 ),
               ],
@@ -368,7 +406,11 @@ class _EmptySources extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Text(
-              kind == SourceKind.novel ? t.noNovelSource : t.noVideoSource,
+              switch (kind) {
+                SourceKind.novel => t.noNovelSource,
+                SourceKind.comic => t.noComicSource,
+                _ => t.noVideoSource,
+              },
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
@@ -463,8 +505,18 @@ enum _ImportMode { domain, json }
 class _ImportSourceSheetState extends State<ImportSourceSheet> {
   final _domain = TextEditingController();
   final _json = TextEditingController();
-  _ImportMode _mode = _ImportMode.domain;
+  late _ImportMode _mode;
   late SourceKind _kind = widget.initialKind;
+
+  @override
+  void initState() {
+    super.initState();
+    // 漫画没有 CMS 采集接口可套，进来就只能用 JSON 规则导入
+    _mode = widget.initialKind == SourceKind.comic
+        ? _ImportMode.json
+        : _ImportMode.domain;
+  }
+
   String? _error;
   bool _busy = false;
 
@@ -603,6 +655,7 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: _Segmented(
                 value: _mode,
+                allowDomain: _kind != SourceKind.comic,
                 onChanged: (m) => setState(() {
                   _mode = m;
                   _error = null;
@@ -659,9 +712,25 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
                       dense: true,
                       onTap: () => setState(() => _kind = SourceKind.novel),
                     ),
+                    const SizedBox(width: 8),
+                    KindPill(
+                      label: t.tabComic,
+                      icon: Icons.auto_stories_outlined,
+                      active: _kind == SourceKind.comic,
+                      dense: true,
+                      onTap: () => setState(() {
+                        _kind = SourceKind.comic;
+                        _mode = _ImportMode.json;
+                        _error = null;
+                      }),
+                    ),
                     const Spacer(),
                     Text(
-                      _kind == SourceKind.novel ? t.genReadRule : t.genPlayRule,
+                      switch (_kind) {
+                        SourceKind.novel => t.genReadRule,
+                        SourceKind.comic => t.genGalleryRule,
+                        _ => t.genPlayRule,
+                      },
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.textTertiary,
@@ -746,10 +815,15 @@ class _ImportSourceSheetState extends State<ImportSourceSheet> {
 }
 
 class _Segmented extends StatelessWidget {
-  const _Segmented({required this.value, required this.onChanged});
+  const _Segmented({
+    required this.value,
+    required this.onChanged,
+    this.allowDomain = true,
+  });
 
   final _ImportMode value;
   final ValueChanged<_ImportMode> onChanged;
+  final bool allowDomain;
 
   @override
   Widget build(BuildContext context) {
@@ -762,7 +836,7 @@ class _Segmented extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _item(t.domainHint, _ImportMode.domain),
+          if (allowDomain) _item(t.domainHint, _ImportMode.domain),
           _item(t.pasteJson, _ImportMode.json),
         ],
       ),

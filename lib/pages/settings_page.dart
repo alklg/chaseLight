@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/media_source.dart';
 import '../services/novel_cache.dart';
 import '../services/store.dart';
 import '../services/supabase_service.dart';
@@ -13,11 +14,13 @@ import '../widgets/user_avatar.dart';
 import '../widgets/app_card.dart';
 import '../widgets/ios_dialog.dart';
 import 'account_page.dart';
+import 'accounts_page.dart';
 import 'sources_page.dart';
 import '../reader/reader_bgs.dart';
 import '../services/downloads.dart';
 import 'downloads_page.dart';
 import 'reader_background_page.dart';
+import 'reset_password_page.dart';
 import 'wallpaper_page.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -107,8 +110,11 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = L.of(context)!;
     final store = context.watch<AppStore>();
-    final videoCount = store.sources.where((s) => !s.isNovel).length;
+    final videoCount = store.sources
+        .where((s) => s.kind == SourceKind.video)
+        .length;
     final novelCount = store.sources.where((s) => s.isNovel).length;
+    final comicCount = store.sources.where((s) => s.isComic).length;
 
     return AppBackground(
       child: Scaffold(
@@ -169,6 +175,27 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: 10),
+            _Card(
+              children: [
+                _Row(
+                  title: t.resetTitle,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ResetPasswordPage(),
+                    ),
+                  ),
+                ),
+                _Row(
+                  title: t.switchAccount,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AccountsPage()),
+                  ),
+                ),
+              ],
             ),
             _SectionLabel(t.language),
             _Card(
@@ -235,7 +262,7 @@ class SettingsPage extends StatelessWidget {
                   title: t.sourceManage,
                   subtitle: store.sources.isEmpty
                       ? t.noSourceImported
-                      : '${t.kindVideo} $videoCount · ${t.kindNovel} $novelCount',
+                      : '${t.kindVideo} $videoCount · ${t.kindNovel} $novelCount · ${t.kindComic} $comicCount',
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => const SourcesPage()),

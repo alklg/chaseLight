@@ -40,14 +40,30 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _select(SourceKind kind) {
-    final t = L.of(context)!;
     if (_kind == kind) return;
+    final target = switch (kind) {
+      SourceKind.video => 0,
+      SourceKind.novel => 1,
+      SourceKind.comic => 2,
+    };
+    final current =
+        _page.page?.round() ??
+        switch (_kind) {
+          SourceKind.video => 0,
+          SourceKind.novel => 1,
+          SourceKind.comic => 2,
+        };
     setState(() => _kind = kind);
-    _page.animateToPage(
-      kind == SourceKind.video ? 0 : 1,
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
-    );
+    // 跨两页（视频↔漫画）直接跳，别让滚动动画扫过中间的看书页
+    if ((current - target).abs() > 1) {
+      _page.jumpToPage(target);
+    } else {
+      _page.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   void _gotoEpisode(WatchRecord record) {
@@ -63,11 +79,11 @@ class _HomePageState extends State<HomePage> {
     if (source == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            record.kind == SourceKind.novel
-                ? t.sourceDeletedBook
-                : t.sourceDeletedVideo,
-          ),
+          content: Text(switch (record.kind) {
+            SourceKind.novel => t.sourceDeletedBook,
+            SourceKind.comic => t.sourceDeletedComic,
+            _ => t.sourceDeletedVideo,
+          }),
         ),
       );
       return;
@@ -154,6 +170,14 @@ class _HomePageState extends State<HomePage> {
                       dense: true,
                       onTap: () => _select(SourceKind.novel),
                     ),
+                    const SizedBox(width: 7),
+                    KindPill(
+                      label: t.tabComic,
+                      icon: Icons.auto_stories_outlined,
+                      active: _kind == SourceKind.comic,
+                      dense: true,
+                      onTap: () => _select(SourceKind.comic),
+                    ),
                   ],
                 ),
               ),
@@ -162,9 +186,11 @@ class _HomePageState extends State<HomePage> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: hasSource
                     ? _SearchBox(
-                        hint: _kind == SourceKind.novel
-                            ? t.searchNovelHint
-                            : t.searchVideoHint,
+                        hint: switch (_kind) {
+                          SourceKind.novel => t.searchNovelHint,
+                          SourceKind.comic => t.searchComicHint,
+                          _ => t.searchVideoHint,
+                        },
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -186,11 +212,16 @@ class _HomePageState extends State<HomePage> {
                 child: PageView(
                   controller: _page,
                   onPageChanged: (i) => setState(
-                    () => _kind = i == 0 ? SourceKind.video : SourceKind.novel,
+                    () => _kind = switch (i) {
+                      0 => SourceKind.video,
+                      1 => SourceKind.novel,
+                      _ => SourceKind.comic,
+                    },
                   ),
                   children: [
                     _Feed(kind: SourceKind.video, onOpen: _gotoEpisode),
                     _Feed(kind: SourceKind.novel, onOpen: _gotoEpisode),
+                    _Feed(kind: SourceKind.comic, onOpen: _gotoEpisode),
                   ],
                 ),
               ),
@@ -246,7 +277,11 @@ class _Feed extends StatelessWidget {
                 ),
                 const SizedBox(width: 9),
                 Text(
-                  kind == SourceKind.novel ? t.shelf : t.watching,
+                  switch (kind) {
+                    SourceKind.video => t.watching,
+                    SourceKind.comic => t.shelfComic,
+                    _ => t.shelf,
+                  },
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -437,12 +472,16 @@ class _WatchTile extends StatelessWidget {
       // 滑动删除太容易误触，先弹确认
       confirmDismiss: (_) => confirmDanger(
         context,
-        title: record.kind == SourceKind.novel
-            ? t.removeFromShelf
-            : t.removeFromWatching,
-        message: record.kind == SourceKind.novel
-            ? t.removeFromShelfHint
-            : t.removeFromWatchingHint,
+        title: switch (record.kind) {
+          SourceKind.video => t.removeFromWatching,
+          SourceKind.comic => t.removeFromComic,
+          _ => t.removeFromShelf,
+        },
+        message: switch (record.kind) {
+          SourceKind.video => t.removeFromWatchingHint,
+          SourceKind.comic => t.removeFromComicHint,
+          _ => t.removeFromShelfHint,
+        },
         confirmLabel: t.deleteAction,
         cancelLabel: t.cancel,
       ),
@@ -480,7 +519,7 @@ class _WatchTile extends StatelessWidget {
                   height: 78,
                   child: _Thumb(
                     url: record.cover,
-                    isNovel: record.kind == SourceKind.novel,
+                    isBook: record.kind != SourceKind.video,
                   ),
                 ),
               ),
@@ -553,10 +592,10 @@ class _WatchTile extends StatelessWidget {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.url, this.isNovel = false});
+  const _Thumb({required this.url, this.isBook = false});
 
   final String? url;
-  final bool isNovel;
+  final bool isBook;
 
   @override
   Widget build(BuildContext context) {
@@ -565,7 +604,7 @@ class _Thumb extends StatelessWidget {
       color: AppColors.surfaceHigh,
       alignment: Alignment.center,
       child: Icon(
-        isNovel ? Icons.auto_stories_outlined : Icons.movie_outlined,
+        isBook ? Icons.auto_stories_outlined : Icons.movie_outlined,
         size: 18,
         color: AppColors.textTertiary,
       ),
@@ -599,15 +638,19 @@ class _EmptyWatch extends StatelessWidget {
         child: Column(
           children: [
             Icon(
-              kind == SourceKind.novel
-                  ? Icons.auto_stories_outlined
-                  : Icons.subscriptions_outlined,
+              kind == SourceKind.video
+                  ? Icons.subscriptions_outlined
+                  : Icons.auto_stories_outlined,
               size: 26,
               color: AppColors.textTertiary,
             ),
             const SizedBox(height: 10),
             Text(
-              kind == SourceKind.novel ? t.emptyShelfHint : t.emptyWatchingHint,
+              switch (kind) {
+                SourceKind.video => t.emptyWatchingHint,
+                SourceKind.comic => t.emptyComicHint,
+                _ => t.emptyShelfHint,
+              },
               style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
             ),
           ],

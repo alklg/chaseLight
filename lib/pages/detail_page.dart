@@ -17,6 +17,7 @@ import '../utils/watch_text.dart';
 import '../widgets/app_background.dart';
 import '../widgets/pressable.dart';
 import 'downloads_page.dart';
+import 'gallery_page.dart';
 import 'player_page.dart';
 import 'reader_page.dart';
 
@@ -136,14 +137,24 @@ class _DetailPageState extends State<DetailPage> {
     if (d == null) return;
     HapticFeedback.selectionClick();
 
+    var index = d.episodes.indexWhere((e) => e.url == ep.url);
+    if (index < 0) index = 0;
     if (widget.source.isNovel) {
-      var index = d.episodes.indexWhere((e) => e.url == ep.url);
-      if (index < 0) index = 0;
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) =>
               ReaderPage(source: widget.source, book: d, startIndex: index),
+        ),
+      );
+      return;
+    }
+    if (widget.source.isComic) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              GalleryPage(source: widget.source, book: d, startIndex: index),
         ),
       );
       return;
@@ -271,9 +282,11 @@ class _DetailPageState extends State<DetailPage> {
                             style: TextStyle(color: AppColors.textTertiary),
                           ),
                           Text(
-                            widget.source.isNovel
-                                ? t.chapterTotal(d.episodes.length)
-                                : t.episodeTotal(d.episodes.length),
+                            widget.source.kind == SourceKind.video
+                                ? t.episodeTotal(d.episodes.length)
+                                : widget.source.isComic
+                                ? t.comicTotal(d.episodes.length)
+                                : t.chapterTotal(d.episodes.length),
                             style: TextStyle(
                               fontSize: 12.5,
                               color: AppColors.textTertiary,
@@ -287,15 +300,15 @@ class _DetailPageState extends State<DetailPage> {
                       Row(
                         children: [
                           Icon(
-                            widget.source.isNovel
-                                ? Icons.menu_book_outlined
-                                : Icons.play_circle_outline_rounded,
+                            widget.source.kind == SourceKind.video
+                                ? Icons.play_circle_outline_rounded
+                                : Icons.menu_book_outlined,
                             size: 13,
                             color: AppColors.textTertiary,
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '${widget.source.isNovel ? t.readTime : t.watchTime} '
+                            '${widget.source.kind == SourceKind.video ? t.watchTime : t.readTime} '
                             '${spentText(spent, t)}',
                             style: TextStyle(
                               fontSize: 12,
@@ -313,7 +326,7 @@ class _DetailPageState extends State<DetailPage> {
                       const SizedBox(height: 20),
                       _ContinueCard(
                         record: record,
-                        isNovel: widget.source.isNovel,
+                        kind: widget.source.kind,
                         onTap: () {
                           final eps = d?.episodes ?? const <Episode>[];
                           var ep = eps.isEmpty
@@ -364,11 +377,11 @@ class _DetailPageState extends State<DetailPage> {
             else if (d != null)
               SliverToBoxAdapter(
                 child: _ErrorBlock(
-                  message: widget.source.isNovel
-                      ? t.noEpisodeList
-                      : t.detailNoEpisodes,
+                  message: widget.source.kind == SourceKind.video
+                      ? t.detailNoEpisodes
+                      : t.noEpisodeList,
                   onRetry: _load,
-                  onOpenWeb: widget.source.isNovel
+                  onOpenWeb: widget.source.kind != SourceKind.video
                       ? null
                       : () => Navigator.push(
                           context,
@@ -531,12 +544,12 @@ class _ExpandableTextState extends State<_ExpandableText> {
 class _ContinueCard extends StatelessWidget {
   const _ContinueCard({
     required this.record,
-    required this.isNovel,
+    required this.kind,
     required this.onTap,
   });
 
   final WatchRecord record;
-  final bool isNovel;
+  final SourceKind kind;
   final VoidCallback onTap;
 
   @override
@@ -563,7 +576,11 @@ class _ContinueCard extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              Icons.play_circle_fill_rounded,
+              kind == SourceKind.video
+                  ? Icons.play_circle_fill_rounded
+                  : kind == SourceKind.comic
+                  ? Icons.auto_stories_rounded
+                  : Icons.menu_book_rounded,
               color: AppColors.primary,
               size: 30,
             ),
@@ -573,19 +590,26 @@ class _ContinueCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${isNovel ? t.continueRead : t.continueWatch} ${record.episodeName}',
+                    '${switch (kind) {
+                      SourceKind.video => t.continueWatch,
+                      SourceKind.comic => t.continueComic,
+                      _ => t.continueRead,
+                    }} ${record.episodeName}',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
                     ),
                   ),
-                  if (isNovel || record.position.inSeconds > 0) ...[
+                  if (kind != SourceKind.video ||
+                      record.position.inSeconds > 0) ...[
                     const SizedBox(height: 3),
                     Text(
-                      isNovel
-                          ? t.lastReadChapter(record.chapterIndex + 1)
-                          : t.lastWatched(_fmt(record.position)),
+                      kind == SourceKind.video
+                          ? t.lastWatched(_fmt(record.position))
+                          : kind == SourceKind.comic
+                          ? '${record.chapterIndex + 1} / ${record.totalEpisodes}'
+                          : t.lastReadChapter(record.chapterIndex + 1),
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.textTertiary,
@@ -638,7 +662,9 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
           Row(
             children: [
               Text(
-                widget.detail.source.isNovel ? t.catalog : t.episodes,
+                widget.detail.source.kind == SourceKind.video
+                    ? t.episodes
+                    : t.catalog,
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
