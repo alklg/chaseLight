@@ -40,9 +40,9 @@ class SourceRuleEngine {
   /// 慢站单独放宽：大家读首字节要 20s+
   Duration _timeoutFor(MediaSource source) {
     final host = Uri.tryParse(source.baseUrl)?.host ?? '';
-    if (host.contains('dajiadu')) return const Duration(seconds: 35);
-    if (host.contains('ixdzs')) return const Duration(seconds: 35);
-    return const Duration(seconds: 10);
+    if (host.contains('dajiadu')) return const Duration(seconds: 20);
+    if (host.contains('ixdzs')) return const Duration(seconds: 20);
+    return const Duration(seconds: 8);
   }
 
   Future<http.Response> _get(
@@ -575,6 +575,137 @@ class SourceRuleEngine {
       prevUrl: _abs(source, prev),
       charCount: clean.fold<int>(0, (n, p) => n + p.length),
     );
+  }
+
+  /// 抓一话漫画的图片地址。和 chapter() 平行：那个取文字段落，这个取图片。
+  /// 一话被切成多页时顺着 next 抓完（最多 6 页），把图片拼在一起。
+  Future<ComicGallery> gallery(
+    MediaSource source,
+    String chapterUrl, {
+    String? fallbackTitle,
+  }) async {
+    final fetched = await _load(Uri.parse(chapterUrl), source);
+    final rule = source.chapter ?? const ChapterRule();
+    final images = <String>[];
+    final seen = <String>{};
+
+    void collect(dom.Document doc) {
+      dom.Element? container;
+      for (final selector in rule.images.split(',')) {
+        final sel = selector.trim();
+        if (sel.isEmpty) continue;
+        for (final el in doc.querySelectorAll(sel)) {
+          if (el.querySelectorAll('img').isNotEmpty) {
+            container = el;
+            break;
+          }
+        }
+        if (container != null) break;
+      }
+      if (container == null) return;
+      for (final img in container.querySelectorAll('img')) {
+        var raw = _imageUrl(img);
+        final a = img.parent;
+        if (raw == null && a != null && a.localName == 'a') raw = _imageUrl(a);
+        if (raw == null) continue;
+        final url = source.resolve(raw).toString();
+        if (seen.add(url)) images.add(url);
+      }
+    }
+
+    collect(fetched.doc);
+
+    // 翻页链接是相对当前话的，不是相对 baseUrl（source.resolve 会把 /ch/ 丢掉）
+    Uri? pageBase;
+    try {
+      pageBase = Uri.parse(chapterUrl);
+    } catch (_) {}
+    String? follow(String? raw) {
+      if (raw == null || raw.trim().isEmpty) return null;
+      try {
+        final base = pageBase ?? Uri.parse(source.baseUrl);
+        return base.resolve(raw.trim()).toString();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    String? nextUrl;
+    final root = fetched.doc.documentElement;
+    if (rule.next != null && root != null) {
+      nextUrl = follow(_attr(root, rule.next!));
+    }
+    String? prevUrl;
+    if (rule.prev != null && root != null) {
+      prevUrl = follow(_attr(root, rule.prev!));
+    }
+
+    var cursor = nextUrl;
+    var pages = 0;
+    while (cursor != null &&
+        pages < 6 &&
+        _isSameChapterPage(chapterUrl, cursor)) {
+      final more = await _load(Uri.parse(cursor), source);
+      collect(more.doc);
+      final r = more.doc.documentElement;
+      cursor = r != null && rule.next != null
+          ? follow(_attr(r, rule.next!))
+          : null;
+      pages++;
+    }
+    if (pages > 0) nextUrl = cursor;
+
+    final title = root != null && rule.title != null
+        ? _text(root, rule.title!)
+        : null;
+    return ComicGallery(
+      title: _clean(title ?? fallbackTitle ?? ''),
+      url: chapterUrl,
+      images: images,
+      nextUrl: nextUrl,
+      prevUrl: prevUrl,
+    );
+  }
+
+  /// 图片地址优先懒加载属性，最后才用 src。style 里的 url() 也兜一下。
+  static String? _imageUrl(dom.Node node) {
+    if (node is! dom.Element) return null;
+    final attrs = {
+      for (final e in node.attributes.entries)
+        e.key.toString().toLowerCase(): e.value,
+    };
+    for (final key in const [
+      'data-src',
+      'data-original',
+      'data-url',
+      'data-echo',
+      'data-lazy-src',
+      'src',
+      'file',
+    ]) {
+      final v = attrs[key]?.trim();
+      if (v != null && _isImageUrl(v)) return v;
+    }
+    final srcset = attrs['srcset']?.trim();
+    if (srcset != null && srcset.isNotEmpty) {
+      final first = srcset.split(',').first.trim().split(RegExp(r'\s+')).first;
+      if (_isImageUrl(first)) return first;
+    }
+    final m = RegExp(
+      r'''url\(\s*["']?([^"')]+)''',
+      caseSensitive: false,
+    ).firstMatch(attrs['style'] ?? '');
+    if (m != null && _isImageUrl(m.group(1)!)) return m.group(1)!.trim();
+    return null;
+  }
+
+  static bool _isImageUrl(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty || s.startsWith('data:')) return false;
+    final lower = s.toLowerCase();
+    return !lower.contains('blank') &&
+        !lower.contains('placeholder') &&
+        !lower.contains('loading');
   }
 
   dom.Element? _contentOf(dom.Document doc, ChapterRule rule) {

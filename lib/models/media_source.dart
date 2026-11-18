@@ -162,6 +162,17 @@ enum SourceKind {
 
   /// 小说，走阅读器
   novel,
+
+  /// 漫画，走看图器
+  comic,
+}
+
+/// JSON 里的 kind 字符串 → 枚举。未知值一律当 video，和旧行为一致。
+SourceKind kindFromJson(Object? raw) {
+  final s = raw.toString().toLowerCase();
+  if (s == 'novel') return SourceKind.novel;
+  if (s == 'comic') return SourceKind.comic;
+  return SourceKind.video;
 }
 
 /// 浏览分类：一个名字 + 一个入口地址，比如「经部」→ /jingbu/
@@ -254,20 +265,28 @@ class BrowseRule {
   };
 }
 
-/// 小说正文的解析规则。找不到就按常见容器依次试。
+/// 小说正文 / 漫画图片的解析规则。找不到就按常见容器依次试。
 class ChapterRule {
   const ChapterRule({
     this.title,
     this.content =
         '#content, #chaptercontent, .read-content, .content, #booktext',
+    this.images = _defaultImages,
     this.next,
     this.prev,
   });
 
+  static const _defaultImages =
+      '#comic, #chapter, .comic-content, .chapter-content, .comic-page, '
+      '.read-content, #content, .content';
   final ExtractRule? title;
 
-  /// 正文容器选择器，可以用英文逗号写多个候选，按顺序试
+  /// 小说正文容器选择器，可以用英文逗号写多个候选，按顺序试
   final String content;
+
+  /// 漫画图片容器选择器，写法同 content。图片地址从容器里的 img 取，
+  /// 依次试 data-src / data-original / src / style 里的 url()。
+  final String images;
 
   /// 下一页 / 上一页（可选，用于连续阅读）
   final ExtractRule? next;
@@ -276,9 +295,11 @@ class ChapterRule {
   factory ChapterRule.fromJson(Map<String, dynamic>? j) {
     if (j == null) return const ChapterRule();
     final c = (j['content'] ?? '').toString().trim();
+    final imgs = (j['images'] ?? '').toString().trim();
     return ChapterRule(
       title: ExtractRule.tryParse(j['title']),
       content: c.isEmpty ? const ChapterRule().content : c,
+      images: imgs.isEmpty ? const ChapterRule().images : imgs,
       next: ExtractRule.tryParse(j['next']),
       prev: ExtractRule.tryParse(j['prev']),
     );
@@ -287,6 +308,7 @@ class ChapterRule {
   Map<String, dynamic> toJson() => {
     if (title != null) 'title': title!.raw,
     'content': content,
+    if (images != _defaultImages) 'images': images,
     if (next != null) 'next': next!.raw,
     if (prev != null) 'prev': prev!.raw,
   };
@@ -367,6 +389,7 @@ class MediaSource {
   final bool enabled;
 
   bool get isNovel => kind == SourceKind.novel;
+  bool get isComic => kind == SourceKind.comic;
 
   bool get isApi => api != null && api!.trim().isNotEmpty;
 
@@ -422,9 +445,7 @@ class MediaSource {
                 (k, v) => MapEntry(k.toString(), v.toString()),
               )
             : const {},
-        kind: (j['kind'] ?? '').toString().toLowerCase() == 'novel'
-            ? SourceKind.novel
-            : SourceKind.video,
+        kind: kindFromJson(j['kind']),
         api: api,
       );
     }
@@ -451,9 +472,7 @@ class MediaSource {
       baseUrl: baseUrl,
       searchUrl: searchUrl,
       search: SearchRule.fromJson(Map<String, dynamic>.from(searchRaw)),
-      kind: (j['kind'] ?? '').toString().toLowerCase() == 'novel'
-          ? SourceKind.novel
-          : SourceKind.video,
+      kind: kindFromJson(j['kind']),
       detail: j['detail'] is Map
           ? DetailRule.fromJson(Map<String, dynamic>.from(j['detail'] as Map))
           : null,
@@ -483,6 +502,8 @@ class MediaSource {
         'name': name,
         'api': api!.trim(),
         'enabled': enabled,
+        if (kind != SourceKind.video)
+          'kind': kind == SourceKind.novel ? 'novel' : 'comic',
         if (headers.isNotEmpty) 'headers': headers,
       };
     }
@@ -492,11 +513,12 @@ class MediaSource {
       'baseUrl': baseUrl,
       'searchUrl': searchUrl,
       'search': search.toJson(),
-      if (kind == SourceKind.novel) 'kind': 'novel',
+      if (kind != SourceKind.video)
+        'kind': kind == SourceKind.novel ? 'novel' : 'comic',
       if (detail != null) 'detail': detail!.toJson(),
       if (chapter != null) 'chapter': chapter!.toJson(),
       if (browse != null) 'browse': browse!.toJson(),
-      if (kind != SourceKind.novel) 'play': play.toJson(),
+      if (kind == SourceKind.video) 'play': play.toJson(),
       if (headers.isNotEmpty) 'headers': headers,
       'enabled': enabled,
     };

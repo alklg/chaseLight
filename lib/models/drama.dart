@@ -69,6 +69,25 @@ class ChapterContent {
   bool get isEmpty => paragraphs.isEmpty;
 }
 
+/// 一话漫画的图片列表。和 ChapterContent 平行：那个装文字段落，这个装图片地址。
+class ComicGallery {
+  const ComicGallery({
+    required this.title,
+    required this.url,
+    required this.images,
+    this.nextUrl,
+    this.prevUrl,
+  });
+
+  final String title;
+  final String url;
+  final List<String> images;
+  final String? nextUrl;
+  final String? prevUrl;
+
+  bool get isEmpty => images.isEmpty;
+}
+
 class DramaDetail {
   const DramaDetail({
     required this.title,
@@ -124,7 +143,8 @@ class WatchRecord {
   String get key => '$sourceId|$detailUrl';
 
   double get progress {
-    if (kind == SourceKind.novel && totalEpisodes > 0) {
+    if ((kind == SourceKind.novel || kind == SourceKind.comic) &&
+        totalEpisodes > 0) {
       return ((chapterIndex + 1) / totalEpisodes).clamp(0.0, 1.0);
     }
     if (duration.inMilliseconds <= 0) return 0;
@@ -170,9 +190,7 @@ class WatchRecord {
     position: Duration(milliseconds: (j['position'] as num?)?.toInt() ?? 0),
     duration: Duration(milliseconds: (j['duration'] as num?)?.toInt() ?? 0),
     totalEpisodes: (j['totalEpisodes'] as num?)?.toInt() ?? 0,
-    kind: (j['kind'] as String?) == 'novel'
-        ? SourceKind.novel
-        : SourceKind.video,
+    kind: kindFromJson(j['kind']),
     chapterIndex: (j['chapterIndex'] as num?)?.toInt() ?? 0,
     updatedAt:
         DateTime.tryParse(j['updatedAt'] as String? ?? '') ?? DateTime.now(),
@@ -189,7 +207,8 @@ class WatchRecord {
     'position': position.inMilliseconds,
     'duration': duration.inMilliseconds,
     'totalEpisodes': totalEpisodes,
-    if (kind == SourceKind.novel) 'kind': 'novel',
+    if (kind != SourceKind.video)
+      'kind': kind == SourceKind.novel ? 'novel' : 'comic',
     'chapterIndex': chapterIndex,
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -224,9 +243,7 @@ class FavoriteItem {
     title: j['title'] as String? ?? '',
     detailUrl: j['detailUrl'] as String? ?? '',
     cover: j['cover'] as String?,
-    kind: (j['kind'] as String?) == 'novel'
-        ? SourceKind.novel
-        : SourceKind.video,
+    kind: kindFromJson(j['kind']),
     addedAt: DateTime.tryParse(j['addedAt'] as String? ?? '') ?? DateTime.now(),
   );
 
@@ -236,7 +253,8 @@ class FavoriteItem {
     'title': title,
     'detailUrl': detailUrl,
     if (cover != null) 'cover': cover,
-    if (kind == SourceKind.novel) 'kind': 'novel',
+    if (kind != SourceKind.video)
+      'kind': kind == SourceKind.novel ? 'novel' : 'comic',
     'addedAt': addedAt.toIso8601String(),
   };
 }
