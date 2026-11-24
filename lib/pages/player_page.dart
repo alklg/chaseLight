@@ -116,8 +116,23 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   double _volume = 1;
   String? _hud;
   Timer? _hudTimer;
+
+  /// 长按期间的临时倍速
+  static const _holdSpeedValue = 2.0;
+
+  /// 用户选的基准倍速，松手后回到这个值
+  double _speed = 1.0;
+  bool _holding = false;
+
+  /// 垂直手势（左亮度 / 右音量）：一次拖动只认起手那一侧，手指跨过中线也不换对象
   double? _dragStartY;
   double _dragStartValue = 1;
+  bool _dragOnLeft = true;
+
+  /// 水平手势（快进 / 倒退）：拖动中只记目标位置，抬手才真正 seek
+  double? _seekStartX;
+  Duration? _seekFrom;
+  Duration? _seekTarget;
 
   /// 强制横屏 / 回到竖屏。
   /// 只把横屏「允许」掉是不够的：手机开着竖排锁定时系统不会自己转。
@@ -269,6 +284,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _spent.start();
     } else {
       _flushSpent();
+      // 切走时长按手势收不到抬起事件，别让倍速留在 2×
+      _holdSpeed(false);
     }
   }
 
@@ -448,6 +465,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _onVideoTick() {
     final v = _video?.value;
     if (v == null || !v.isInitialized) return;
+    // 缓冲、后台恢复这类事件会把原生播放速率打回 1.0，按住期间要补回来，
+    // 否则长按只快那么一下（position 定时器 500ms 一跳，这里最晚半秒内纠回来）
+    if (_holding && v.playbackSpeed != _holdSpeedValue) {
+      _video?.setPlaybackSpeed(_holdSpeedValue);
+    }
     final now = DateTime.now();
     if (now.difference(_lastSaved) < const Duration(seconds: 8)) return;
     _lastSaved = now;
@@ -504,60 +526,135 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _showHud(String text) {
-    setState(() => _hud = text);
+    if (_hud != text) setState(() => _hud = text);
     _hudTimer?.cancel();
     _hudTimer = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _hud = null);
     });
   }
 
-  void _onVerticalStart(DragStartDetails d, double width) {
-    _dragStartY = d.localPosition.dy;
-    _dragStartValue = d.localPosition.dx < width / 2 ? _brightness : _volume;
+  void _clearHud() {
+    _hudTimer?.cancel();
+    if (_hud != null) setState(() => _hud = null);
   }
 
-  void _onVerticalUpdate(DragUpdateDetails d, double width) {
+  // ── 垂直：左半屏亮度、右半屏音量 ──────────────────────────────
+  void _onVerticalStart(DragStartDetails d, double width) {
+    _dragOnLeft = d.localPosition.dx < width / 2;
+    _dragStartY = d.localPosition.dy;
+    // 音量以播放器实际值为准：中途点过静音也不会从错的位置起算
+    _dragStartValue = _dragOnLeft
+        ? _brightness
+        : (_video?.value.volume ?? _volume);
+  }
+
+  void _onVerticalUpdate(DragUpdateDetails d) {
     final start = _dragStartY;
     if (start == null) return;
     final dy =
         (start - d.localPosition.dy) /
         (MediaQuery.sizeOf(context).height * 0.5);
     final v = (_dragStartValue + dy).clamp(0.0, 1.0);
-    final left = d.localPosition.dx < width / 2;
     setState(() {
-      if (left) {
+      if (_dragOnLeft) {
         _brightness = v;
       } else {
         _volume = v;
         _video?.setVolume(v);
       }
     });
-    _showHud(left ? '亮度 ${(v * 100).round()}%' : '音量 ${(v * 100).round()}%');
+    _showHud(
+      _dragOnLeft ? '亮度 ${(v * 100).round()}%' : '音量 ${(v * 100).round()}%',
+    );
   }
 
+  // ── 水平：右滑快进、左滑倒退 ─────────────────────────────────
+  void _onSeekStart(DragStartDetails d) {
+    final v = _video?.value;
+    if (v == null || !v.isInitialized || v.duration <= Duration.zero) return;
+    _seekStartX = d.localPosition.dx;
+    _seekFrom = v.position;
+    _seekTarget = null;
+  }
+
+  void _onSeekUpdate(DragUpdateDetails d, double width) {
+    final startX = _seekStartX;
+    final from = _seekFrom;
+    final v = _video?.value;
+    if (startX == null || from == null || v == null) return;
+    final total = v.duration.inMilliseconds;
+    if (total <= 0) return;
+    // 整屏宽 ≈ 片长的 1/5：短剧不会一划到底，长片也不至于半秒跳出去几分钟
+    final span = (total * 0.2).clamp(15000, 180000).toDouble();
+    final dx = d.localPosition.dx - startX;
+    final ms = (from.inMilliseconds + dx / width * span)
+        .clamp(0, total)
+        .round();
+    final target = Duration(milliseconds: ms);
+    _seekTarget = target;
+    _showHud('${target > from ? '快进' : '倒退'} ${_Controls._fmt(target)}');
+  }
+
+  void _onSeekEnd([DragEndDetails? _]) {
+    final target = _seekTarget;
+    _seekStartX = null;
+    _seekFrom = null;
+    _seekTarget = null;
+    if (target == null) return;
+    if (target != _video?.value.position) _video?.seekTo(target);
+  }
+
+  /// 长按：按住期间一直 2×，松手回到用户选的倍速
   void _holdSpeed(bool on) {
     final v = _video;
-    if (v == null) return;
-    v.setPlaybackSpeed(on ? 1.5 : 1.0);
-    if (on) _showHud('1.5× 倍速');
+    if (v == null || on == _holding) return;
+    _holding = on;
+    v.setPlaybackSpeed(on ? _holdSpeedValue : _speed);
+    if (on) {
+      _showHud('${_holdSpeedValue.toStringAsFixed(1)}× 倍速');
+    } else {
+      _clearHud();
+    }
+  }
+
+  void _setSpeed(double speed) {
+    _speed = speed;
+    _video?.setPlaybackSpeed(_holding ? _holdSpeedValue : speed);
+    setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    // 手势只在真播放时挂上：网页嗅探阶段别去抢 WebView 的滚动
+    final playing = _phase == _Phase.playing;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onVerticalDragStart: (d) => _onVerticalStart(d, width),
-              onVerticalDragUpdate: (d) => _onVerticalUpdate(d, width),
-              onLongPressStart: (_) => _holdSpeed(true),
-              onLongPressEnd: (_) => _holdSpeed(false),
-              child: _body(),
+            child: Listener(
+              // 兜底：任何一根手指抬起都撤销长按倍速，免得手势回调丢了卡在 2×
+              onPointerUp: (_) => _holdSpeed(false),
+              onPointerCancel: (_) => _holdSpeed(false),
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onLongPressStart: playing ? (_) => _holdSpeed(true) : null,
+                onLongPressEnd: playing ? (_) => _holdSpeed(false) : null,
+                onLongPressCancel: playing ? () => _holdSpeed(false) : null,
+                onVerticalDragStart: playing
+                    ? (d) => _onVerticalStart(d, width)
+                    : null,
+                onVerticalDragUpdate: playing ? _onVerticalUpdate : null,
+                onHorizontalDragStart: playing ? _onSeekStart : null,
+                onHorizontalDragUpdate: playing
+                    ? (d) => _onSeekUpdate(d, width)
+                    : null,
+                onHorizontalDragEnd: playing ? _onSeekEnd : null,
+                onHorizontalDragCancel: playing ? _onSeekEnd : null,
+                child: _body(),
+              ),
             ),
           ),
           // 黑色蒙版模拟亮度，避免再申请系统亮度权限
@@ -628,6 +725,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         return _VideoView(
           controller: _video!,
           isFullscreen: _landscape,
+          speed: _speed,
+          onSpeedChanged: _setSpeed,
           onToggleFullscreen: _toggleFullscreen,
           canSwitchSource: _store.sources.any(
             (s) =>
@@ -701,6 +800,8 @@ class _VideoView extends StatefulWidget {
   const _VideoView({
     required this.controller,
     required this.isFullscreen,
+    required this.speed,
+    required this.onSpeedChanged,
     required this.onToggleFullscreen,
     required this.canSwitchSource,
     required this.onSwitchSource,
@@ -709,6 +810,10 @@ class _VideoView extends StatefulWidget {
 
   final VideoPlayerController controller;
   final bool isFullscreen;
+
+  /// 用户选的基准倍速（长按临时 2× 不算在内）
+  final double speed;
+  final ValueChanged<double> onSpeedChanged;
   final VoidCallback onToggleFullscreen;
   final bool canSwitchSource;
   final VoidCallback onSwitchSource;
@@ -723,6 +828,9 @@ class _VideoView extends StatefulWidget {
 class _VideoViewState extends State<_VideoView> {
   bool _controlsVisible = true;
   Timer? _hideTimer;
+
+  /// 倍速菜单开着时不计时隐藏，不然选完倍速控件已经淡出去了
+  bool _pickerOpen = false;
 
   @override
   void initState() {
@@ -755,12 +863,21 @@ class _VideoViewState extends State<_VideoView> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    if (!_controlsVisible) return;
+    if (!_controlsVisible || _pickerOpen) return;
     _hideTimer = Timer(const Duration(seconds: 4), () {
       if (!mounted) return;
       setState(() => _controlsVisible = false);
       widget.onControlsChanged?.call(false);
     });
+  }
+
+  void _onPickerOpenChanged(bool open) {
+    _pickerOpen = open;
+    if (open) {
+      _hideTimer?.cancel();
+    } else {
+      _scheduleHide();
+    }
   }
 
   @override
@@ -831,6 +948,12 @@ class _VideoViewState extends State<_VideoView> {
                         onToggleFullscreen: widget.onToggleFullscreen,
                         canSwitchSource: widget.canSwitchSource,
                         onSwitchSource: widget.onSwitchSource,
+                        speed: widget.speed,
+                        onSpeedChanged: (s) {
+                          widget.onSpeedChanged(s);
+                          _scheduleHide();
+                        },
+                        onPickerOpenChanged: _onPickerOpenChanged,
                       ),
                     ),
                   ),
@@ -851,6 +974,9 @@ class _Controls extends StatelessWidget {
     required this.onToggleFullscreen,
     required this.canSwitchSource,
     required this.onSwitchSource,
+    required this.speed,
+    required this.onSpeedChanged,
+    required this.onPickerOpenChanged,
   });
 
   final VideoPlayerController controller;
@@ -858,6 +984,9 @@ class _Controls extends StatelessWidget {
   final VoidCallback onToggleFullscreen;
   final bool canSwitchSource;
   final VoidCallback onSwitchSource;
+  final double speed;
+  final ValueChanged<double> onSpeedChanged;
+  final ValueChanged<bool> onPickerOpenChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -896,39 +1025,21 @@ class _Controls extends StatelessWidget {
               ),
               const Spacer(),
               if (canSwitchSource)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                _BarButton(
+                  icon: Icons.swap_horiz_rounded,
                   onTap: onSwitchSource,
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Icon(
-                      Icons.swap_horiz_rounded,
-                      size: 20,
-                      color: Colors.white70,
-                    ),
-                  ),
                 ),
               _MuteButton(controller: controller),
-              Text(
-                '${controller.value.playbackSpeed.toStringAsFixed(1)}x',
-                style: const TextStyle(fontSize: 11.5, color: Colors.white38),
+              _SpeedButton(
+                speed: speed,
+                onChanged: onSpeedChanged,
+                onPickerOpenChanged: onPickerOpenChanged,
               ),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              _BarButton(
+                icon: isFullscreen
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.fullscreen_rounded,
                 onTap: onToggleFullscreen,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: Icon(
-                    isFullscreen
-                        ? Icons.fullscreen_exit_rounded
-                        : Icons.fullscreen_rounded,
-                    size: 20,
-                    color: Colors.white70,
-                  ),
-                ),
               ),
             ],
           ),
@@ -942,6 +1053,25 @@ class _Controls extends StatelessWidget {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return h > 0 ? '$h:$m:$s' : '$m:$s';
+  }
+}
+
+class _BarButton extends StatelessWidget {
+  const _BarButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Icon(icon, size: 20, color: Colors.white70),
+      ),
+    );
   }
 }
 
@@ -967,14 +1097,110 @@ class _MuteButtonState extends State<_MuteButton> {
         widget.controller.setVolume(_muted ? 0 : 1);
       },
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Icon(
           _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-          size: 17,
+          size: 18,
           color: _muted ? Colors.white54 : Colors.white70,
         ),
       ),
     );
+  }
+}
+
+/// 倍速：点一下在按钮上方弹出候选倍速
+class _SpeedButton extends StatelessWidget {
+  const _SpeedButton({
+    required this.speed,
+    required this.onChanged,
+    required this.onPickerOpenChanged,
+  });
+
+  static const _options = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+  final double speed;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<bool> onPickerOpenChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = speed != 1.0;
+    // Builder 只为拿按钮自己的 context，菜单要贴着它弹
+    return Builder(
+      builder: (ctx) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _pick(ctx),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: active
+                  ? AppColors.primary.withValues(alpha: 0.18)
+                  : Colors.white.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              _label(speed),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: active ? AppColors.primary : Colors.white70,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 1.0 → "1x"，0.75 → "0.75x"
+  static String _label(double s) =>
+      '${s.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '')}x';
+
+  Future<void> _pick(BuildContext ctx) async {
+    final box = ctx.findRenderObject() as RenderBox?;
+    final overlay = Overlay.of(ctx).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final anchor = Rect.fromPoints(
+      box.localToGlobal(Offset.zero, ancestor: overlay),
+      box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+    );
+    onPickerOpenChanged(true);
+    final picked = await showMenu<double>(
+      context: ctx,
+      position: RelativeRect.fromRect(anchor, Offset.zero & overlay.size),
+      color: const Color(0xF21C1C1F),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      items: [
+        for (final s in _options)
+          PopupMenuItem<double>(
+            value: s,
+            height: 38,
+            child: Row(
+              children: [
+                Text(
+                  _label(s),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: s == speed ? FontWeight.w600 : FontWeight.w400,
+                    color: s == speed ? AppColors.primary : Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                if (s == speed)
+                  Icon(
+                    Icons.check_rounded,
+                    size: 15,
+                    color: AppColors.primary,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+    onPickerOpenChanged(false);
+    if (picked != null) onChanged(picked);
   }
 }
 
