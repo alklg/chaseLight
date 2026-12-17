@@ -1,0 +1,26 @@
+# 防止 Supabase 免费项目因连续 7 天无请求被自动暂停。
+# 每 3 天打一次只读请求（limit=0，不读数据），让项目保持"活跃"。
+# publishable/anon key 按设计就是公开值，可直接写进 workflow。
+name: Keep Supabase Awake
+
+on:
+  schedule:
+    # UTC 00:00 每 3 天一次（北京时间早 8 点），间隔远小于 7 天。
+    - cron: '0 0 */3 * *'
+  workflow_dispatch: # 允许手动点一下测试
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST
+        run: |
+          set -e
+          URL="https://gysrkowxrtuifghgobdw.supabase.co/rest/v1/profiles?select=id&limit=0"
+          KEY="sb_publishable_s6i4MmTAofYIypj-No2q_w_rJoBYZaX"
+          echo "Pinging Supabase..."
+          curl -sS --fail --max-time 30 \
+            -H "apikey: $KEY" \
+            -H "Authorization: Bearer $KEY" \
+            "$URL"
+          echo "OK - Supabase is awake"
