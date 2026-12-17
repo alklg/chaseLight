@@ -131,6 +131,8 @@ class WatchRecord {
   final String? cover;
   final String? episodeName;
   final String? episodeUrl;
+
+  /// 视频：播放进度；小说：当前章内的字符偏移；漫画：页码。
   final Duration position;
   final Duration duration;
   final int totalEpisodes;

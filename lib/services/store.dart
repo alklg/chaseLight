@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -474,9 +475,9 @@ class AppStore extends ChangeNotifier {
       } catch (_) {}
     }
 
-    // 首次启动给一个能直接跑的示例源；删掉之后不会再自动加回来
+    // 首次启动导入打包好的默认源（小说+影视）；删掉之后不会再自动加回来
     if (!(prefs.getBool(_kSeeded) ?? false) && _sources.isEmpty) {
-      _sources = [bookSourcePreset];
+      _sources = await _loadDefaultSources();
       await prefs.setString(
         _kSources,
         jsonEncode(_sources.map((e) => e.toJson()).toList()),
@@ -631,6 +632,28 @@ class AppStore extends ChangeNotifier {
       debugPrint('读取账号失败: $e');
     }
     return null;
+  }
+
+  /// 读取打包进 App 的默认源（assets/data/default_sources.json）。
+  /// 解析失败的条目直接跳过，避免一条坏源拖垮整个首次启动。
+  Future<List<MediaSource>> _loadDefaultSources() async {
+    try {
+      final raw = await rootBundle.loadString('assets/data/default_sources.json');
+      final list = jsonDecode(raw);
+      if (list is! List) return [bookSourcePreset];
+      final result = <MediaSource>[];
+      for (final item in list) {
+        if (item is! Map) continue;
+        try {
+          result.add(MediaSource.fromJson(Map<String, dynamic>.from(item)));
+        } catch (_) {
+          // 跳过单条无效源
+        }
+      }
+      return result.isEmpty ? [bookSourcePreset] : result;
+    } catch (_) {
+      return [bookSourcePreset];
+    }
   }
 
   Future<void> _saveSources() async {

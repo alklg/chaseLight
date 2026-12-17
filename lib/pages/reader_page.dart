@@ -57,10 +57,22 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// 这样读到章末能顺着翻进下一章，不用退回去点「下一章」。
   bool _pagedMode = false;
   final Map<int, String> _chapterText = {};
+  final Map<int, String> _chapterTitles = {};
   final Map<int, List<String>> _chapterPages = {};
   final Map<int, int> _chapterStart = {};
   List<_ReaderPageText> _flatPages = const [];
   int? _pendingPage;
+
+  /// 滚动模式每秒采样一次章内字符偏移；不挂滚动监听，避免高频回调。
+  final _scrollViewKey = GlobalKey();
+  Timer? _progressTimer;
+  List<GlobalKey> _paraKeys = const [];
+  List<String> _paraTexts = const [];
+  List<int> _paraStarts = const [];
+  int _paraKeyChapter = -1;
+  ChapterContent? _paraContent;
+  int? _lastSavedOffset;
+
   /// 硬换章时 +1；异步回来的旧结果看到代数变了就丢掉
   int _epoch = 0;
   Size? _pagedSize;
@@ -72,7 +84,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   late ReaderBg _bg;
   final Set<int> _prefetched = {};
   final Stopwatch _spent = Stopwatch();
-  DateTime _lastSaved = DateTime.fromMillisecondsSinceEpoch(0);
 
   List<Episode> get _chapters => widget.book.episodes;
 
@@ -89,8 +100,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     final legacy = (rp['theme'] as num?)?.toInt() ?? (AppColors.isDark ? 0 : 2);
     _bg = readerBgById(rp['bg'] as String?) ?? readerBgForLegacyIndex(legacy);
     _index = widget.startIndex.clamp(0, (_chapters.length - 1).clamp(0, 9999));
-    _scroll.addListener(_onScroll);
     _refreshCacheCount();
+    _progressTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _tickProgress(),
+    );
     _load();
   }
 
@@ -120,19 +134,21 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void dispose() {
     _flushSpent();
     WidgetsBinding.instance.removeObserver(this);
+    _progressTimer?.cancel();
     _saveProgress();
-    _scroll.removeListener(_onScroll);
     _scroll.dispose();
     _pageCtrl.dispose();
     _engine.dispose();
     super.dispose();
   }
 
-  void _onScroll() {
-    final now = DateTime.now();
-    if (now.difference(_lastSaved) < const Duration(seconds: 4)) return;
-    _lastSaved = now;
-    _saveProgress();
+  /// 滚动模式每秒采样一次章内偏移；左右模式不跑，翻页时直接记。
+  void _tickProgress() {
+    if (!mounted || _pagedMode || _content == null || !_restored) return;
+    final offset = _currentChapterOffset();
+    if (offset == _lastSavedOffset) return;
+    _lastSavedOffset = offset;
+    _saveProgress(chapterOffset: offset);
   }
 
   Future<void> _load({bool keepVisible = false}) async {
@@ -196,7 +212,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       if (_pagedMode && !keepVisible) _armPaged(c);
       if (_pagedMode) _ensureAhead();
       _restorePosition();
-      _saveProgress();
       _refreshCacheCount();
       unawaited(_prefetchAround(want));
     } catch (e) {
@@ -288,23 +303,147 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _refreshCacheCount();
   }
 
+  /// 把当前章正文按滚动模式的排版拆成“段落文本 + 起始字符偏移 + 段落 key”，
+  /// 供每秒采样/恢复时把滚动位置换算成字符偏移。
+  void _syncParaKeys(ChapterContent c) {
+    if (_paraKeyChapter == _index &&
+        _paraContent == c &&
+        _paraKeys.length == c.paragraphs.length) {
+      return;
+    }
+    _paraKeyChapter = _index;
+    _paraContent = c;
+    _paraTexts = [for (final p in c.paragraphs) '　　$p'];
+    final starts = <int>[];
+    var at = 0;
+    for (var i = 0; i < _paraTexts.length; i++) {
+      starts.add(at);
+      at += _paraTexts[i].length;
+      if (i != _paraTexts.length - 1) at += 2;
+    }
+    _paraStarts = starts;
+    _paraKeys = List.generate(_paraTexts.length, (_) => GlobalKey());
+  }
+
+  /// 当前章内字符偏移。左右模式取页起始位置；滚动模式按首个可见段落换算。
+  int _currentChapterOffset() {
+    if (_pagedMode) {
+      if (_flatIndex >= 0 && _flatIndex < _flatPages.length) {
+        return _flatPages[_flatIndex].startOffset;
+      }
+      return 0;
+    }
+    if (_content == null || _paraKeys.isEmpty) return 0;
+    final view =
+        _scrollViewKey.currentContext?.findRenderObject() as RenderBox?;
+    if (view == null || !view.hasSize || !_scroll.hasClients) return 0;
+    final viewportTop = view.localToGlobal(Offset.zero).dy;
+    for (var i = 0; i < _paraKeys.length; i++) {
+      final box = _paraKeys[i].currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      final top = box.localToGlobal(Offset.zero).dy;
+      final bottom = top + box.size.height;
+      if (bottom <= viewportTop) continue;
+      if (top > viewportTop) return _paraStarts[i];
+      final localY = (viewportTop - top).clamp(0.0, box.size.height);
+      final painter = TextPainter(
+        text: TextSpan(text: _paraTexts[i], style: _pageStyle(_bg)),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: box.size.width);
+      final pos = painter.getPositionForOffset(Offset(0, localY));
+      return _paraStarts[i] + pos.offset;
+    }
+    return _paraStarts.isEmpty ? 0 : _paraStarts.last + _paraTexts.last.length;
+  }
+
+  /// 按字符偏移恢复滚动位置：找到段落，再算段内文字的行偏移。
+  void _scrollToCharOffset(int offset) {
+    if (!_scroll.hasClients || _content == null || _paraKeys.isEmpty) return;
+    if (offset <= 0) {
+      _scroll.jumpTo(0);
+      return;
+    }
+    var para = -1;
+    var local = 0;
+    for (var i = 0; i < _paraStarts.length; i++) {
+      final start = _paraStarts[i];
+      final end = start + _paraTexts[i].length;
+      if (offset < start) {
+        para = i;
+        local = 0;
+        break;
+      }
+      if (offset <= end) {
+        para = i;
+        local = offset - start;
+        break;
+      }
+    }
+    if (para < 0) return;
+    final box =
+        _paraKeys[para].currentContext?.findRenderObject() as RenderBox?;
+    final view =
+        _scrollViewKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || view == null || !view.hasSize) return;
+    final painter = TextPainter(
+      text: TextSpan(text: _paraTexts[para], style: _pageStyle(_bg)),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: box.size.width);
+    final caret = painter.getOffsetForCaret(
+      TextPosition(offset: local.clamp(0, _paraTexts[para].length)),
+      Rect.zero,
+    );
+    final current = _scroll.offset;
+    final target =
+        current +
+        box.localToGlobal(Offset.zero).dy -
+        view.localToGlobal(Offset.zero).dy +
+        caret.dy;
+    _scroll.jumpTo(target.clamp(0, _scroll.position.maxScrollExtent));
+  }
+
+  int? _flatPageForOffset(int offset) {
+    for (var i = 0; i < _flatPages.length; i++) {
+      final p = _flatPages[i];
+      if (p.chapter != _index) continue;
+      if (offset >= p.startOffset && offset < p.startOffset + p.text.length) {
+        return i;
+      }
+    }
+    return null;
+  }
+
   void _restorePosition() {
     final record = _store.findWatch(widget.source.id, widget.book.pageUrl);
-    if (record == null || record.kind != SourceKind.novel) return;
-    if (record.chapterIndex != _index) return;
-    final offset = record.position.inMilliseconds.toDouble();
-    if (offset < 50 || _restored) return;
+    if (record == null ||
+        record.kind != SourceKind.novel ||
+        record.chapterIndex != _index) {
+      _restored = true;
+      return;
+    }
+    final offset = record.position.inMilliseconds;
+    final total = _content == null ? 0 : _textOf(_content!).length;
+    if (offset <= 0 || offset > total || _restored) {
+      _restored = true;
+      return;
+    }
     _restored = true;
+    _lastSavedOffset = offset;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      final max = _scroll.position.maxScrollExtent;
-      _scroll.jumpTo(offset.clamp(0, max));
+      if (!mounted) return;
+      if (_pagedMode) {
+        final page = _flatPageForOffset(offset);
+        if (page != null) _goToFlat(page);
+        return;
+      }
+      _scrollToCharOffset(offset);
     });
   }
 
-  void _saveProgress() {
+  void _saveProgress({int? chapterOffset}) {
     if (_content == null || _chapters.isEmpty) return;
-    final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+    final raw = chapterOffset ?? _currentChapterOffset();
+    final offset = raw < 0 ? 0 : raw;
     final chapter = _chapters[_index];
     _store.upsertWatch(
       WatchRecord(
@@ -315,7 +454,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         cover: widget.book.cover,
         episodeName: chapter.name,
         episodeUrl: chapter.url,
-        position: Duration(milliseconds: offset.round()),
+        position: Duration(milliseconds: offset),
         totalEpisodes: _chapters.length,
         kind: SourceKind.novel,
         chapterIndex: _index,
@@ -331,9 +470,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     setState(() {
       _index = index;
       _restored = false;
+      _lastSavedOffset = null;
       _pendingPage = toLastPage ? -1 : 0;
       _flatIndex = 0;
       _chapterText.clear();
+      _chapterTitles.clear();
       _chapterPages.clear();
       _chapterStart.clear();
       _flatPages = const [];
@@ -461,6 +602,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       );
     }
 
+    _syncParaKeys(c);
     if (_pagedMode) return _pagedBody(t);
 
     return GestureDetector(
@@ -468,20 +610,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       onTap: () => setState(() => _showControls = !_showControls),
       child: SafeArea(
         child: SingleChildScrollView(
+          key: _scrollViewKey,
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(22, 60, 22, 90),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                c.title.isEmpty ? _chapters[_index].name : c.title,
-                style: TextStyle(
-                  fontSize: _fontSize + 4,
-                  height: 1.45,
-                  fontWeight: FontWeight.w700,
-                  color: t.text,
-                ),
-              ),
+              Text(_chapterTitle(_index, c), style: _chapterTitleStyle(t)),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -514,11 +649,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 ],
               ),
               const SizedBox(height: 22),
-              for (final p in c.paragraphs)
+              for (var i = 0; i < c.paragraphs.length; i++)
                 Padding(
+                  key: _paraKeys[i],
                   padding: const EdgeInsets.only(bottom: 15),
                   child: Text(
-                    '　　$p',
+                    _paraTexts[i],
                     style: TextStyle(
                       fontSize: _fontSize,
                       height: _lineHeight,
@@ -536,6 +672,43 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     );
   }
 
+  /// 所有小说源共用：优先用解析出的章节标题，拿不到就退回目录里的章节名。
+  String _resolveChapterTitle(int chapter, ChapterContent c) {
+    final parsed = c.title.trim();
+    if (parsed.isNotEmpty) return parsed;
+    final cached = _chapterTitles[chapter] ?? '';
+    if (cached.isNotEmpty) return cached;
+    return chapter >= 0 && chapter < _chapters.length
+        ? _chapters[chapter].name
+        : '';
+  }
+
+  String _chapterTitle(int chapter, ChapterContent c) =>
+      _resolveChapterTitle(chapter, c);
+
+  /// 章节标题：比正文更粗、颜色更重。浅色背景用近黑，深色背景用近白，
+  /// 这样所有阅读背景、所有小说源都有一致的章节起始标识。
+  Color _chapterTitleColor(ReaderBg t) =>
+      t.bg.computeLuminance() < 0.4 ? Colors.white : Colors.black;
+
+  TextStyle _chapterTitleStyle(ReaderBg t) => TextStyle(
+    fontSize: _fontSize + 6,
+    height: 1.35,
+    fontWeight: FontWeight.w800,
+    color: _chapterTitleColor(t),
+    letterSpacing: 0.2,
+  );
+
+  /// 翻页模式第一页要给标题留位置，否则正文会被挤出页面底部。
+  double _chapterTitleReserve(String title, Size size) {
+    if (title.isEmpty) return 0;
+    final painter = TextPainter(
+      text: TextSpan(text: title, style: _chapterTitleStyle(_bg)),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: size.width - 48);
+    return painter.height + 14;
+  }
+
   TextStyle _pageStyle(ReaderBg t) => TextStyle(
     fontSize: _fontSize,
     height: _lineHeight,
@@ -544,7 +717,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   );
 
   /// 按屏幕高度把整章切成页。用 TextPainter 量一遍，取每页右下角对应的字符位置。
-  List<String> _paginate(String text, TextStyle style, Size size) {
+  List<String> _paginate(
+    String text,
+    TextStyle style,
+    Size size, {
+    double firstPageReserve = 0,
+  }) {
     final pages = <String>[];
     final painter = TextPainter(textDirection: TextDirection.ltr);
     var start = 0;
@@ -554,7 +732,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       final rest = text.substring(start);
       painter.text = TextSpan(text: rest, style: style);
       painter.layout(maxWidth: size.width);
-      final usable = size.height - bottomPad;
+      final usable =
+          size.height - bottomPad - (pages.isEmpty ? firstPageReserve : 0);
       if (painter.height <= usable) {
         pages.add(rest);
         break;
@@ -604,15 +783,32 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                       controller: _pageCtrl,
                       itemCount: _flatPages.length,
                       onPageChanged: _onCurlLanded,
-                      itemBuilder: (_, i) => _CoverPage(
-                        controller: _pageCtrl,
-                        index: i,
-                        color: t.bg,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-                          child: Text(_flatPages[i].text, style: style),
-                        ),
-                      ),
+                      itemBuilder: (_, i) {
+                        final page = _flatPages[i];
+                        final atChapterStart =
+                            i == (_chapterStart[page.chapter] ?? 0);
+                        final title = atChapterStart
+                            ? (_chapterTitles[page.chapter] ?? '')
+                            : '';
+                        return _CoverPage(
+                          controller: _pageCtrl,
+                          index: i,
+                          color: t.bg,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (title.isNotEmpty) ...[
+                                  Text(title, style: _chapterTitleStyle(t)),
+                                  const SizedBox(height: 14),
+                                ],
+                                Expanded(child: Text(page.text, style: style)),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -709,6 +905,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// 把一章正文记进页流，旧的分页结果作废
   void _rememberText(int chapter, ChapterContent c) {
     _chapterText[chapter] = _textOf(c);
+    _chapterTitles[chapter] = _resolveChapterTitle(chapter, c);
     _chapterPages.remove(chapter);
   }
 
@@ -719,7 +916,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     var added = false;
     for (final e in _chapterText.entries) {
       if (_chapterPages.containsKey(e.key)) continue;
-      _chapterPages[e.key] = _paginate(e.value, style, size);
+      final reserve = _chapterTitleReserve(_chapterTitles[e.key] ?? '', size);
+      _chapterPages[e.key] = _paginate(
+        e.value,
+        style,
+        size,
+        firstPageReserve: reserve,
+      );
       added = true;
     }
     if (!added && _flatPages.isNotEmpty) return;
@@ -729,8 +932,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _chapterStart.clear();
     for (final chapter in chapters) {
       _chapterStart[chapter] = flat.length;
+      var at = 0;
       for (final text in _chapterPages[chapter]!) {
-        flat.add(_ReaderPageText(chapter, text));
+        flat.add(_ReaderPageText(chapter, text, at));
+        at += text.length;
       }
     }
     _flatPages = flat;
@@ -768,12 +973,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       _flatIndex = flatPage;
       _index = landed.chapter;
     });
-    // 翻一页不用每页都落盘，换章立刻记，同章内按 4 秒节流
-    final now = DateTime.now();
-    if (movedChapter ||
-        now.difference(_lastSaved) >= const Duration(seconds: 4)) {
-      _lastSaved = now;
-      _saveProgress();
+    // 左右模式每一页都落一次，直接记这一页在本章里的起始字符。
+    // 还没完成恢复时先别写，避免初始第 0 页把服务端旧位置覆盖掉。
+    if (_restored) {
+      _lastSavedOffset = landed.startOffset;
+      _saveProgress(chapterOffset: landed.startOffset);
     }
     _ensureAhead();
     if (movedChapter) unawaited(_syncChapter(landed.chapter));
@@ -1511,12 +1715,13 @@ class _CatalogSheetState extends State<_CatalogSheet> {
   }
 }
 
-/// 页流里的一页：记着它属于哪一章，跨章翻页时才知道自己走到哪了
+/// 页流里的一页：记着它属于哪一章、在本章里的起始字符偏移
 class _ReaderPageText {
-  const _ReaderPageText(this.chapter, this.text);
+  const _ReaderPageText(this.chapter, this.text, this.startOffset);
 
   final int chapter;
   final String text;
+  final int startOffset;
 }
 
 /// 覆盖式翻页：新页从右边压上来，翻过去的页钉在原地。
